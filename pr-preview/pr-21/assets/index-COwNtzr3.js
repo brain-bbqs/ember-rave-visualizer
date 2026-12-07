@@ -8,7 +8,7 @@
 
 #### 🚀 Enhancement
 
-- Browse EMBER now lists public CSV and TSV files pre-indexed with RAVE-compatible headers ([#20](https://github.com/brain-bbqs/ember-rave-visualizer/pull/20))
+- Browse EMBER now lists public CSV and TSV files pre-indexed with RAVE-compatible headers ([#21](https://github.com/brain-bbqs/ember-rave-visualizer/pull/21))
 
 ## 0.2.2
 
