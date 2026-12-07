@@ -3,12 +3,7 @@ import { jsonResponse, routeFetch, textResponse } from "@brain-bbqs/test-utils/v
 import { resolveConfig } from "@brain-bbqs/ember-client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ArchiveTable } from "../../src/lib/archives";
-import {
-  downloadEmbargoedTable,
-  listEmbargoedTables,
-  listOwnedEmbargoedDandisets,
-  listPublicDandisetIds,
-} from "../../src/lib/embargoed";
+import { downloadEmbargoedTable, listEmbargoedTables, listOwnedEmbargoedDandisets } from "../../src/lib/embargoed";
 
 const API = "https://api-dandi.emberarchive.org/api";
 const cfg = resolveConfig({ dandisetId: "", oauthAccessToken: "tok" });
@@ -20,44 +15,6 @@ function authOf(init?: RequestInit): string | null {
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
-});
-
-describe("listPublicDandisetIds", () => {
-  it("collects every identifier across pages, calling anonymously even when signed in", async () => {
-    const fetchMock = routeFetch([
-      {
-        match: "page=2",
-        respond: () => jsonResponse({ results: [{ identifier: "000003" }], next: null }),
-      },
-      {
-        match: `${API}/dandisets/?page_size=1000`,
-        respond: () =>
-          jsonResponse({
-            results: [{ identifier: "000001" }, { identifier: "000002" }],
-            next: `${API}/dandisets/?page=2&page_size=1000`,
-          }),
-      },
-    ]);
-    vi.stubGlobal("fetch", fetchMock);
-    expect([...(await listPublicDandisetIds(cfg))]).toEqual(["000001", "000002", "000003"]);
-    for (const call of fetchMock.calls) expect(authOf(call.init)).toBeNull();
-  });
-
-  it("stops rather than following a next page pointing at another host, and survives an empty body", async () => {
-    const fetchMock = routeFetch([
-      { match: API, respond: () => jsonResponse({ next: "https://elsewhere.example/api/dandisets/?page=2" }) },
-    ]);
-    vi.stubGlobal("fetch", fetchMock);
-    expect((await listPublicDandisetIds(cfg)).size).toBe(0);
-    expect(fetchMock.calls.length).toBe(1);
-  });
-
-  it("stops when cancelled", async () => {
-    const controller = new AbortController();
-    controller.abort();
-    vi.stubGlobal("fetch", routeFetch([]));
-    await expect(listPublicDandisetIds(cfg, controller.signal)).rejects.toThrow(/cancelled/);
-  });
 });
 
 describe("listOwnedEmbargoedDandisets", () => {

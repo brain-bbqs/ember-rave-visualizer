@@ -1,6 +1,10 @@
 export const MAX_TABLE_BYTES = 20 * 1024 * 1024;
 
-const REQUIRED_COLUMNS = ["Electrode", "MNI152_x", "MNI152_y", "MNI152_z", "Label"] as const;
+/** Version of the header rules used by both the public EMBER index and this app. */
+export const RAVE_HEADER_VALIDATOR_VERSION = 1;
+
+/** Exact RAVE electrode columns. Order is irrelevant and additional columns are allowed. */
+export const RAVE_REQUIRED_COLUMNS = ["Electrode", "MNI152_x", "MNI152_y", "MNI152_z", "Label"] as const;
 const COORDINATE_COLUMNS = ["MNI152_x", "MNI152_y", "MNI152_z"] as const;
 
 export interface ElectrodeTableSummary {
@@ -95,7 +99,7 @@ export function validateElectrodeTable(text: string, name = "electrodes.tsv"): E
   const duplicates = header.filter((column, index) => header.indexOf(column) !== index);
   if (duplicates.length > 0) throw new ElectrodeTableError(`The table repeats the ${duplicates[0]} column.`);
 
-  const missing = REQUIRED_COLUMNS.filter((column) => !header.includes(column));
+  const missing = RAVE_REQUIRED_COLUMNS.filter((column) => !header.includes(column));
   if (missing.length > 0) {
     throw new ElectrodeTableError(`Missing required column${missing.length === 1 ? "" : "s"}: ${missing.join(", ")}.`);
   }

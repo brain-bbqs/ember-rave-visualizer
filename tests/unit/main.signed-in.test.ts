@@ -5,7 +5,7 @@
 import { jsonResponse, routeFetch } from "@brain-bbqs/test-utils/vitest";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { STORAGE_KEY } from "../../src/lib/settings";
-import { API, archiveRoutes, bucketUrl, OAUTH } from "./helpers/fakeArchive";
+import { API, archiveRoutes, indexedBlobUrl, OAUTH } from "./helpers/fakeArchive";
 import { bootMain, el } from "./helpers/mainHarness";
 
 const CSV = "Electrode,MNI152_x,MNI152_y,MNI152_z,Label\n1,1,2,3,A1\n2,4,5,6,A2";
@@ -30,7 +30,7 @@ const archive = routeFetch([
     respond: () => jsonResponse({ results: [{ asset_id: "a1", path: "sub-02/sub-02_electrodes.tsv", size: 40 }] }),
   },
   { match: `${API}/assets/a1/download/`, respond: () => new Response(CSV.replace(/,/g, "\t")) },
-  { match: bucketUrl("000001", "sub-01_electrodes.csv"), respond: () => new Response(CSV) },
+  { match: indexedBlobUrl("000001", 0), respond: () => new Response(CSV) },
   ...archiveRoutes([{ id: "000001", name: "Public Lab", tables: [["sub-01_electrodes.csv", 70]] }]),
 ]);
 
@@ -77,7 +77,7 @@ describe("main.ts boot, signed in", () => {
     await vi.waitFor(() =>
       expect([...el("browse-dandisets").querySelectorAll("li")].map((li) => li.textContent)).toEqual([
         "000001Public Lab1 table",
-        "000009embargoedAda's Lab1 table",
+        "000009embargoedAda's Lab",
       ]),
     );
   });
@@ -87,12 +87,13 @@ describe("main.ts boot, signed in", () => {
     rowButton("browse-tables", "sub-01_electrodes.csv").click();
     await vi.waitFor(() => expect(el("load-status").textContent).toContain("sub-01_electrodes.csv loaded"));
     expect(el("load-status").textContent).toContain("2 electrodes · 5 columns · EMBER · 000001");
-    const [download] = archive.callsTo("/blobs/000001/");
+    const [download] = archive.callsTo("/blobs/000/001/");
     expect(new Headers(download.init?.headers).get("Authorization")).toBeNull();
   });
 
   it("loads an embargoed table through the archive, with the token", async () => {
     rowButton("browse-dandisets", "Ada's Lab").click();
+    await vi.waitFor(() => expect(el("browse-tables").textContent).toContain("sub-02_electrodes.tsv"));
     rowButton("browse-tables", "sub-02_electrodes.tsv").click();
     expect(el("load-status").textContent).toContain("Downloading sub-02_electrodes.tsv from EMBER");
     await vi.waitFor(() => expect(el("load-status").textContent).toContain("sub-02_electrodes.tsv loaded"));
