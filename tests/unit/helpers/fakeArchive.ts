@@ -1,58 +1,70 @@
-// A stubbed EMBER archive for routeFetch: its public bucket (listing and manifests) and the API's
-// anonymous dandiset listing, the two reads the browse pane makes before anything else.
-import { jsonResponse, textResponse, type FetchRoute } from "@brain-bbqs/test-utils/vitest";
+// A stubbed public compatibility index for browse-pane and app boot tests.
+import { textResponse, type FetchRoute } from "@brain-bbqs/test-utils/vitest";
 import { EMBER_ARCHIVE } from "../../../src/lib/archives";
+import {
+  isTableFileName,
+  MAX_TABLE_BYTES,
+  RAVE_HEADER_VALIDATOR_VERSION,
+  RAVE_REQUIRED_COLUMNS,
+} from "../../../src/lib/electrodeTable";
+import {
+  RAVE_COMPATIBILITY_INDEX_SCHEMA_VERSION,
+  RAVE_COMPATIBILITY_INDEX_URL,
+} from "../../../src/lib/raveCompatibilityIndex";
 
 export const BUCKET = EMBER_ARCHIVE.origin;
 export const API = "https://api-dandi.emberarchive.org/api";
 export const OAUTH = "https://api-dandi.emberarchive.org/oauth";
+export const INDEX_GENERATED_AT = "2026-12-06T12:00:00Z";
 
 export interface FakeDataset {
   id: string;
   name?: string;
-  manifestBytes?: number;
-  /** Table paths and sizes in its manifest; undefined for a manifest that cannot be read. */
+  /** Table paths and sizes represented in the generated index fixture. */
   tables?: [string, number][];
 }
 
-export function listingXml(datasets: FakeDataset[]): string {
-  const contents = datasets
-    .map(
-      (d) =>
-        `<Contents><Key>dandisets/${d.id}/draft/assets.jsonld</Key><Size>${d.manifestBytes ?? 100}</Size></Contents>`,
-    )
-    .join("");
-  return `<ListBucketResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/">${contents}</ListBucketResult>`;
+export function indexedContentId(id: string, index: number): string {
+  return `${id}${String(index).padStart(2, "0")}`;
 }
 
-/** Where a fake dataset's table is read from, as its manifest lists it. */
-export function bucketUrl(id: string, path: string): string {
-  return `${BUCKET}/blobs/${id}/${path}`;
+export function indexedBlobUrl(id: string, index: number): string {
+  const contentId = indexedContentId(id, index);
+  return `${BUCKET}/blobs/${contentId.slice(0, 3)}/${contentId.slice(3, 6)}/${contentId}`;
 }
 
-/** The bucket and the anonymous API listing for `datasets`, all public unless named in `notPublic`. */
+export function compatibilityIndex(datasets: FakeDataset[], notPublic: string[] = []): string {
+  const records: Record<string, unknown>[] = [
+    {
+      $meta: {
+        format: "ember-rave-compatible-tables",
+        schemaVersion: RAVE_COMPATIBILITY_INDEX_SCHEMA_VERSION,
+        validatorVersion: RAVE_HEADER_VALIDATOR_VERSION,
+        generatedAt: INDEX_GENERATED_AT,
+        requiredColumns: RAVE_REQUIRED_COLUMNS,
+        maxTableBytes: MAX_TABLE_BYTES,
+      },
+    },
+  ];
+  for (const dataset of datasets) {
+    if (notPublic.includes(dataset.id)) continue;
+    const tables = (dataset.tables ?? []).flatMap(([path, size], index) =>
+      isTableFileName(path) && size <= MAX_TABLE_BYTES
+        ? [{ contentId: indexedContentId(dataset.id, index), path, size }]
+        : [],
+    );
+    if (tables.length) {
+      records.push({
+        [dataset.id]: { name: dataset.name ?? "", version: "draft", tables },
+      });
+    }
+  }
+  return records.map((record) => JSON.stringify(record)).join("\n");
+}
+
+/** The published browser index, all datasets public unless named in `notPublic`. */
 export function archiveRoutes(datasets: FakeDataset[], notPublic: string[] = []): FetchRoute[] {
   return [
-    { match: `${BUCKET}/?list-type=2`, respond: () => textResponse(listingXml(datasets)) },
-    {
-      match: `${API}/dandisets/?page_size=1000`,
-      respond: () =>
-        jsonResponse({ results: datasets.filter((d) => !notPublic.includes(d.id)).map((d) => ({ identifier: d.id })) }),
-    },
-    ...datasets.flatMap((d): FetchRoute[] => [
-      {
-        match: `${BUCKET}/dandisets/${d.id}/draft/dandiset.jsonld`,
-        respond: () => (d.name ? jsonResponse({ name: d.name }) : textResponse("denied", 403)),
-      },
-      {
-        match: `${BUCKET}/dandisets/${d.id}/draft/assets.jsonld`,
-        respond: () =>
-          d.tables
-            ? jsonResponse(
-                d.tables.map(([path, size]) => ({ path, contentSize: size, contentUrl: [bucketUrl(d.id, path)] })),
-              )
-            : textResponse("denied", 403),
-      },
-    ]),
+    { match: RAVE_COMPATIBILITY_INDEX_URL, respond: () => textResponse(compatibilityIndex(datasets, notPublic)) },
   ];
 }

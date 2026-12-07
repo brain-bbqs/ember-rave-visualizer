@@ -7,7 +7,7 @@
 | `?test&fake_viewer`                            | The default local-file picker above a labelled deterministic viewer                 | [Open](https://brain-bbqs.github.io/ember-rave-visualizer/?test&fake_viewer)                            |
 | `?test&fake_viewer&source_url`                 | The remote-URL source pane                                                          | [Open](https://brain-bbqs.github.io/ember-rave-visualizer/?test&fake_viewer&source_url)                 |
 | `?test&mock_table`                             | A fixed, valid two-electrode table shown as loaded                                  | [Open](https://brain-bbqs.github.io/ember-rave-visualizer/?test&mock_table)                             |
-| `?test&fake_viewer&source_ember`               | Browse EMBER, reading the real archive                                              | [Open](https://brain-bbqs.github.io/ember-rave-visualizer/?test&fake_viewer&source_ember)               |
+| `?test&fake_viewer&source_ember`               | Browse EMBER, reading the public RAVE compatibility index                           | [Open](https://brain-bbqs.github.io/ember-rave-visualizer/?test&fake_viewer&source_ember)               |
 | `?test&fake_viewer&remote_listing=7`           | Browse EMBER on a fake listing of 7 tables in 3 datasets (6 when no count is given) | [Open](https://brain-bbqs.github.io/ember-rave-visualizer/?test&fake_viewer&remote_listing=7)           |
 | `?test&fake_viewer&signed_in&remote_listing=7` | The same, under a fake account, with the last dataset marked embargoed              | [Open](https://brain-bbqs.github.io/ember-rave-visualizer/?test&fake_viewer&signed_in&remote_listing=7) |
 | `?test&fake_viewer&signed_out`                 | Every surface signed out, even over a real stored sign-in                           | [Open](https://brain-bbqs.github.io/ember-rave-visualizer/?test&fake_viewer&signed_out)                 |
@@ -36,7 +36,7 @@ The app sends the archive back to wherever it is served from (`origin + pathname
 - `https://brain-bbqs.github.io/ember-rave-visualizer/pr-preview/pr-N/` for a pull request's preview, as needed;
 - `http://localhost:5173/` for `npm run dev`.
 
-Browsing public datasets needs no sign-in at all; signing in adds the embargoed datasets the visitor owns.
+Browsing the precomputed public compatibility index needs no sign-in at all; signing in adds the embargoed datasets the visitor owns.
 The token lifecycle is in `SECURITY.md`.
 
 ## Updating the vendored viewer

@@ -44,7 +44,9 @@ describe("main.ts boot", () => {
     el("source-ember-btn").click();
     expect(el("ember-source-pane").hidden).toBe(false);
     expect(el("browse-signin-hint").hidden).toBe(false);
-    await vi.waitFor(() => expect(el("browse-status").textContent).toMatch(/^Could not read the EMBER archive/));
+    await vi.waitFor(() =>
+      expect(el("browse-status").textContent).toMatch(/^Could not read the RAVE-compatible EMBER index/),
+    );
     expect(error).toHaveBeenCalled();
     error.mockRestore();
   });

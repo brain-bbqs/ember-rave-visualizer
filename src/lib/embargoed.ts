@@ -9,31 +9,9 @@ import { isTableFileName } from "./electrodeTable";
 import { downloadTableFile } from "./remoteTable";
 import { tableFileName, type ArchiveDandiset, type ArchiveTable } from "./archives";
 
-// The half of the browse pane the public bucket cannot answer, as in clip-extractor's
-// lib/embargoed.ts: what is actually public, which embargoed datasets a signed-in visitor owns,
-// what tables are in one, and the bytes of a chosen table, all asked of the archive's API.
-
-/** Pages read while listing every public dandiset before the walk gives up, at the page size below. */
-const MAX_PUBLIC_LIST_PAGES = 50;
-const PUBLIC_LIST_PAGE_SIZE = 1000;
-
-/**
- * Every dandiset identifier the archive hands an anonymous caller: the authoritative set of what is
- * public. A dataset embargoed against everyone but its owner is listed in the bucket too, so a
- * bucket candidate is trusted only once its identifier turns up here.
- */
-export async function listPublicDandisetIds(cfg: ArchiveConfig, signal?: AbortSignal): Promise<Set<string>> {
-  const anonymous: ArchiveConfig = { ...cfg, accessToken: "" };
-  const ids = new Set<string>();
-  let path: string | null = `/dandisets/?page_size=${PUBLIC_LIST_PAGE_SIZE}`;
-  for (let page = 0; path && page < MAX_PUBLIC_LIST_PAGES; page++) {
-    if (signal?.aborted) throw new Error("Listing cancelled.");
-    const body: DandisetListResponse = (await apiFetch<DandisetListResponse>(anonymous, path)) ?? {};
-    for (const d of body.results ?? []) ids.add(d.identifier);
-    path = nextPagePath(cfg, body.next);
-  }
-  return ids;
-}
+// Authenticated browsing remains here while public datasets come from the compatibility index.
+// The API answers which embargoed datasets a visitor owns, what tables are in one, and supplies a
+// signed download for a table they select.
 
 interface DandisetOwner {
   username?: string;

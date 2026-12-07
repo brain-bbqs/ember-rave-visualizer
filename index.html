@@ -150,9 +150,8 @@
           </div>
         </div>
 
-        <!-- Browse EMBER, as in clip-extractor: public datasets are read from the archive's public
-             bucket with no sign-in, and a signed-in visitor's own embargoed datasets are asked of
-             the API (see src/lib/archives.ts and src/lib/embargoed.ts). -->
+        <!-- Public datasets come from the precomputed RAVE compatibility index. A signed-in
+             visitor's own embargoed datasets are still asked of the API directly. -->
         <div id="ember-source-pane" class="source-pane" hidden>
           <div class="browse-controls">
             <input

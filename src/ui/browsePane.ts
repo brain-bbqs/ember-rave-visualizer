@@ -1,84 +1,49 @@
 import { bytes } from "@brain-bbqs/utils";
 import { friendlyError, type ArchiveConfig } from "@brain-bbqs/ember-client";
-import { loadCachedNames, saveCachedNames } from "../lib/archiveNames";
-import {
-  canSweep,
-  dandisetWebUrl,
-  fetchDandisetTables,
-  hydrateDandisetNames,
-  indexDandisets,
-  listManifestObjects,
-  mergeDandisets,
-  sweepArchiveTables,
-  tableRefusal,
-  type ArchiveDandiset,
-  type ArchiveTable,
-} from "../lib/archives";
-import { listEmbargoedTables, listOwnedEmbargoedDandisets, listPublicDandisetIds } from "../lib/embargoed";
+import { dandisetWebUrl, mergeDandisets, tableRefusal, type ArchiveDandiset, type ArchiveTable } from "../lib/archives";
+import { listEmbargoedTables, listOwnedEmbargoedDandisets } from "../lib/embargoed";
+import { fetchRaveCompatibilityIndex } from "../lib/raveCompatibilityIndex";
 import type { AppElements } from "./elements";
 
-// Browsing EMBER for a table to load, as clip-extractor's ui/browsePane.ts does for video. What is
-// public is read from EMBER's public bucket with no sign-in (lib/archives.ts); the embargoed
-// datasets a signed-in visitor owns are asked of the API (lib/embargoed.ts) and merged into the
-// same list.
+// Public browsing comes from the precomputed compatibility index. A signed-in visitor's own
+// embargoed datasets still come directly from the API until private compatibility caching is added.
 
 export type BrowsePaneElements = Pick<
   AppElements,
   "browseFilter" | "browseStatus" | "browseDandisets" | "browseTables" | "browseTableHeading" | "browseDandisetLink"
 >;
 
-/** What the pane needs from the page around it. */
 export interface BrowsePaneHost {
-  /** The archive config the API calls run under. */
   config: () => ArchiveConfig;
-  /** Whether the page reads as signed in, faked sign-ins included. What the pane can see changes
-   * with this and nothing else, so it is the only thing that forces a rebuild. */
   signedIn: () => boolean;
-  /** Whether there is a real token to make an authenticated call with. */
   hasToken: () => boolean;
   ensureFreshToken: () => Promise<void>;
-  /** The signed-in account's username, which is what dataset ownership is checked against. */
   username: (cfg: ArchiveConfig) => Promise<string>;
-  /** A `?test&remote_listing=` stand-in for the whole listing, or null on an ordinary load. */
   fakeListing: () => { datasets: ArchiveDandiset[]; tables: Map<string, ArchiveTable[]> } | null;
-  /** Loads a table picked out of the list. */
   openTable: (table: ArchiveTable) => void;
 }
 
 export interface BrowsePane {
-  /** Reads the archive from scratch. */
   refresh: () => Promise<void>;
-  /** Re-reads it when signing in or out has changed what there is to see, and only once the pane
-   * has been read at all. */
   syncToAuth: () => void;
 }
 
-/** Dataset rows put on the page at once, so a filter matching everything cannot flood it. */
 const BROWSE_ROW_LIMIT = 200;
 
 interface BrowseState {
   datasets: ArchiveDandiset[];
-  /** Titles of the public datasets; an embargoed one carries its own from the API listing. */
-  names: Map<string, string>;
-  /** Tables per dataset id; a dataset missing from the map has not been read yet. */
   tables: Map<string, ArchiveTable[]>;
-  /** Whether this pass reads every dataset's file list, and so lists only datasets holding tables. */
-  sweeping: boolean;
-  swept: boolean;
+  generatedAt: string | null;
   selected: string | null;
-  /** The asset URL of the table last picked, so its row stays marked. */
   selectedTable: string | null;
   abort: AbortController;
 }
 
 export function createBrowsePane(els: BrowsePaneElements, host: BrowsePaneHost): BrowsePane {
   let browse: BrowseState | null = null;
-  /** Bumped on every rebuild, so a superseded pass cannot paint over the one that replaced it. */
   let generation = 0;
   let builtSignedIn = false;
   let filterTimer: ReturnType<typeof setTimeout> | undefined;
-  let renderFrame: number | null = null;
-  const rowLabels = new Map<string, HTMLElement>();
   const rowMeta = new Map<string, HTMLElement>();
   const tableRows = new Map<string, HTMLElement>();
 
@@ -106,13 +71,17 @@ export function createBrowsePane(els: BrowsePaneElements, host: BrowsePaneHost):
     empty(els.browseTables, message);
   }
 
-  function nameOf(current: BrowseState, dandiset: ArchiveDandiset): string {
-    return dandiset.name || current.names.get(dandiset.id) || "";
+  function nameOf(dandiset: ArchiveDandiset): string {
+    return dandiset.name || "";
   }
 
   function countLine(current: BrowseState): string {
     const mine = current.datasets.filter((d) => d.embargoed).length;
-    return `${current.datasets.length} EMBER datasets${mine ? `, ${mine} of them embargoed and yours` : ""}.`;
+    const publicCount = current.datasets.length - mine;
+    const publicLabel = publicCount === 1 ? "1 public EMBER dataset" : `${publicCount} public EMBER datasets`;
+    const privateLabel = mine ? `, plus ${mine} embargoed and yours` : "";
+    const freshness = current.generatedAt ? ` Index updated ${current.generatedAt.slice(0, 10)}.` : "";
+    return `${publicLabel} with RAVE-compatible tables${privateLabel}.${freshness}`;
   }
 
   async function refresh(): Promise<void> {
@@ -123,10 +92,8 @@ export function createBrowsePane(els: BrowsePaneElements, host: BrowsePaneHost):
     const thisGeneration = ++generation;
     const current: BrowseState = {
       datasets: [],
-      names: loadCachedNames(),
       tables: new Map(),
-      sweeping: false,
-      swept: false,
+      generatedAt: null,
       selected: null,
       selectedTable: picked,
       abort: new AbortController(),
@@ -142,39 +109,27 @@ export function createBrowsePane(els: BrowsePaneElements, host: BrowsePaneHost):
     if (fake) {
       current.datasets = fake.datasets;
       current.tables = fake.tables;
-      current.sweeping = true;
-      current.swept = true;
       renderDandisets();
       say("");
       return;
     }
 
-    say("Reading the EMBER archive listing…");
+    say("Reading the RAVE-compatible EMBER index…");
     try {
       if (host.hasToken()) await host.ensureFreshToken();
-      // Only the bucket listing may fail the whole pane; `publicIds` decides which of its candidates
-      // are really public.
-      const [candidates, owned, publicIds] = await Promise.all([
-        listManifestObjects(signal).then(indexDandisets),
-        listOwnedEmbargoed(signal),
-        listPublicDandisetIds(host.config(), signal),
-      ]);
+      const [index, owned] = await Promise.all([fetchRaveCompatibilityIndex(signal), listOwnedEmbargoed(signal)]);
       if (thisGeneration !== generation) return;
-      current.datasets = mergeDandisets(
-        candidates.filter((d) => publicIds.has(d.id)),
-        owned,
-      );
-      current.sweeping = canSweep(current.datasets);
+      current.datasets = mergeDandisets(index.datasets, owned);
+      current.tables = index.tables;
+      current.generatedAt = index.generatedAt;
       renderDandisets();
       say(countLine(current));
       const previous = reopen ? current.datasets.find((d) => d.id === reopen) : undefined;
       if (previous) void selectDandiset(previous);
-      await hydrateNames(current, thisGeneration);
-      if (thisGeneration === generation) await sweepTables(current, thisGeneration);
     } catch (error) {
       if (signal.aborted) return;
-      console.error("Could not read the EMBER archive:", error);
-      say(`Could not read the EMBER archive: ${friendlyError(error)}`, true);
+      console.error("Could not read the RAVE-compatible EMBER index:", error);
+      say(`Could not read the RAVE-compatible EMBER index: ${friendlyError(error)}`, true);
     }
   }
 
@@ -184,59 +139,9 @@ export function createBrowsePane(els: BrowsePaneElements, host: BrowsePaneHost):
     try {
       return await listOwnedEmbargoedDandisets(cfg, await host.username(cfg));
     } catch (error) {
-      if (signal.aborted) throw error;
-      console.warn("Could not list your embargoed datasets:", error);
+      if (!signal.aborted) console.warn("Could not list your embargoed datasets:", error);
       return [];
     }
-  }
-
-  async function hydrateNames(current: BrowseState, thisGeneration: number): Promise<void> {
-    const missing = current.datasets.filter((d) => !d.embargoed && !current.names.has(d.id));
-    if (!missing.length) return;
-    let done = 0;
-    await hydrateDandisetNames(
-      missing,
-      (dandiset, name) => {
-        if (thisGeneration !== generation) return;
-        done++;
-        if (name) {
-          current.names.set(dandiset.id, name);
-          const label = rowLabels.get(dandiset.id);
-          if (label) label.textContent = name;
-        }
-        say(`Naming datasets, ${done} of ${missing.length}…`);
-      },
-      current.abort.signal,
-    );
-    if (thisGeneration !== generation) return;
-    saveCachedNames(current.names);
-    say(countLine(current));
-  }
-
-  function readTables(dandiset: ArchiveDandiset, signal?: AbortSignal): Promise<ArchiveTable[]> {
-    if (dandiset.embargoed) return listEmbargoedTables(host.config(), dandiset.id, signal);
-    return fetchDandisetTables(dandiset, signal);
-  }
-
-  async function sweepTables(current: BrowseState, thisGeneration: number): Promise<void> {
-    if (!current.sweeping) return;
-    let done = 0;
-    await sweepArchiveTables(
-      current.datasets,
-      readTables,
-      (dandiset, tables) => {
-        if (thisGeneration !== generation) return;
-        done++;
-        current.tables.set(dandiset.id, tables);
-        if (tables.length) scheduleRender();
-        say(`Looking for tables, ${done} of ${current.datasets.length} datasets…`);
-      },
-      current.abort.signal,
-    );
-    if (thisGeneration !== generation) return;
-    current.swept = true;
-    say("");
-    renderDandisets();
   }
 
   function tableCount(count: number): string {
@@ -244,26 +149,18 @@ export function createBrowsePane(els: BrowsePaneElements, host: BrowsePaneHost):
     return count === 1 ? "1 table" : `${count} tables`;
   }
 
-  /**
-   * The datasets left visible. Wherever a sweep is reading file lists, a dataset is listed only once
-   * it is known to hold a table, so the list fills in rather than showing every candidate and then
-   * dropping most of them; on an archive too large to sweep every candidate is listed.
-   */
   function visibleDandisets(current: BrowseState): ArchiveDandiset[] {
     const query = els.browseFilter.value.trim().toLowerCase();
-    return current.datasets.filter((d) => {
-      const tables = current.tables.get(d.id);
-      if (current.sweeping && !tables?.length) return false;
-      if (!query) return true;
-      if (d.id.includes(query) || nameOf(current, d).toLowerCase().includes(query)) return true;
-      return (tables ?? []).some((t) => t.path.toLowerCase().includes(query));
+    if (!query) return current.datasets;
+    return current.datasets.filter((dandiset) => {
+      if (dandiset.id.includes(query) || nameOf(dandiset).toLowerCase().includes(query)) return true;
+      return (current.tables.get(dandiset.id) ?? []).some((table) => table.path.toLowerCase().includes(query));
     });
   }
 
   interface RowParts {
     li: HTMLLIElement;
     button: HTMLButtonElement;
-    labelEl: HTMLElement;
     metaEl: HTMLElement;
   }
 
@@ -273,7 +170,6 @@ export function createBrowsePane(els: BrowsePaneElements, host: BrowsePaneHost):
     button.type = "button";
     button.className = "browse-item";
     if (id || badge) {
-      // The identifier and badge share one leading column, so titles line up down the list.
       const idCol = document.createElement("span");
       idCol.className = "browse-idcol";
       if (id) {
@@ -299,45 +195,37 @@ export function createBrowsePane(els: BrowsePaneElements, host: BrowsePaneHost):
     button.append(labelEl, metaEl);
     button.addEventListener("click", onClick);
     li.append(button);
-    return { li, button, labelEl, metaEl };
+    return { li, button, metaEl };
   }
 
-  /** A redraw asked for by the sweep, held to one a frame. */
-  function scheduleRender(): void {
-    renderFrame ??= requestAnimationFrame(renderDandisets);
-  }
-
-  function emptyReason(current: BrowseState): string {
-    if (current.sweeping && !current.swept) return "Looking for the datasets that hold tables…";
-    return els.browseFilter.value.trim() ? "No dataset matches that filter." : "No EMBER dataset holds a table yet.";
+  function emptyReason(): string {
+    return els.browseFilter.value.trim()
+      ? "No dataset matches that filter."
+      : "No public EMBER dataset currently holds a RAVE-compatible table.";
   }
 
   function renderDandisets(): void {
-    if (renderFrame !== null) cancelAnimationFrame(renderFrame);
-    renderFrame = null;
-    rowLabels.clear();
     rowMeta.clear();
     const current = browse;
     if (!current) return;
     const matches = visibleDandisets(current);
     if (!matches.length) {
-      empty(els.browseDandisets, emptyReason(current));
+      empty(els.browseDandisets, emptyReason());
       return;
     }
     const shown = matches.slice(0, BROWSE_ROW_LIMIT);
     els.browseDandisets.replaceChildren();
     for (const dandiset of shown) {
       const tables = current.tables.get(dandiset.id);
-      const meta = tables ? tableCount(tables.length) : dandiset.embargoed ? "" : bytes(dandiset.manifestBytes);
-      const { li, button, labelEl, metaEl } = row(
+      const meta = tables ? tableCount(tables.length) : "";
+      const { li, button, metaEl } = row(
         dandiset.id,
-        nameOf(current, dandiset),
+        nameOf(dandiset),
         meta,
         () => void selectDandiset(dandiset),
         dandiset.embargoed ? "embargoed" : undefined,
       );
       if (dandiset.id === current.selected) button.setAttribute("aria-current", "true");
-      rowLabels.set(dandiset.id, labelEl);
       rowMeta.set(dandiset.id, metaEl);
       els.browseDandisets.append(li);
     }
@@ -350,8 +238,7 @@ export function createBrowsePane(els: BrowsePaneElements, host: BrowsePaneHost):
   }
 
   async function selectDandiset(dandiset: ArchiveDandiset): Promise<void> {
-    const current = browse;
-    if (!current) return;
+    const current = browse as BrowseState;
     const thisGeneration = generation;
     current.selected = dandiset.id;
     renderDandisets();
@@ -363,10 +250,12 @@ export function createBrowsePane(els: BrowsePaneElements, host: BrowsePaneHost):
       renderTables(known);
       return;
     }
-    const cost = dandiset.embargoed ? "" : ` (${bytes(dandiset.manifestBytes)})`;
-    tablesEmpty(`Reading the file list for ${dandiset.id}${cost}…`);
+
+    tablesEmpty(`Reading the file list for ${dandiset.id}…`);
     try {
-      const tables = await readTables(dandiset, current.abort.signal);
+      const tables = dandiset.embargoed
+        ? await listEmbargoedTables(host.config(), dandiset.id, current.abort.signal)
+        : [];
       if (thisGeneration !== generation || current.selected !== dandiset.id) return;
       current.tables.set(dandiset.id, tables);
       const meta = rowMeta.get(dandiset.id);
@@ -394,7 +283,6 @@ export function createBrowsePane(els: BrowsePaneElements, host: BrowsePaneHost):
     tableRows.clear();
     els.browseTables.replaceChildren();
     for (const table of tables) {
-      // Marked in the listing, beside the size that decided it, rather than only once picked.
       const refusal = tableRefusal(table);
       const { li, button } = row("", table.path, bytes(table.size), () => pickTable(table));
       if (refusal) {
