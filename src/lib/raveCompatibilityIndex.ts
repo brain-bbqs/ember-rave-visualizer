@@ -8,7 +8,7 @@ import {
 
 export const RAVE_COMPATIBILITY_INDEX_SCHEMA_VERSION = 1;
 export const RAVE_COMPATIBILITY_INDEX_URL =
-  "https://raw.githubusercontent.com/ember-cache/ember-rave-compatible-tables/refs/heads/dist/derivatives/rave_compatible_tables.jsonl.gz";
+  "https://raw.githubusercontent.com/ember-cache/qualifying-rave-visualizer-content-ids/refs/heads/dist/derivatives/rave_compatible_tables.jsonl.gz";
 
 const INDEX_FORMAT = "ember-rave-compatible-tables";
 const META_KEY = "$meta";
