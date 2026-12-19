@@ -9,9 +9,22 @@ import { isTableFileName } from "./electrodeTable";
 import { downloadTableFile } from "./remoteTable";
 import { tableFileName, type ArchiveDandiset, type ArchiveTable } from "./archives";
 
-// Authenticated browsing remains here while public datasets come from the compatibility index.
-// The API answers which embargoed datasets a visitor owns, what tables are in one, and supplies a
-// signed download for a table they select.
+const MAX_PUBLIC_LIST_PAGES = 50;
+const PUBLIC_LIST_PAGE_SIZE = 1000;
+
+/** Public identifiers from an anonymous call, so bucket candidates never reveal embargoed data. */
+export async function listPublicDandisetIds(cfg: ArchiveConfig, signal?: AbortSignal): Promise<Set<string>> {
+  const anonymous: ArchiveConfig = { ...cfg, accessToken: "" };
+  const ids = new Set<string>();
+  let path: string | null = `/dandisets/?page_size=${PUBLIC_LIST_PAGE_SIZE}`;
+  for (let page = 0; path && page < MAX_PUBLIC_LIST_PAGES; page += 1) {
+    if (signal?.aborted) throw new Error("Listing cancelled.");
+    const body: DandisetListResponse = (await apiFetch<DandisetListResponse>(anonymous, path)) ?? {};
+    for (const dandiset of body.results ?? []) ids.add(dandiset.identifier);
+    path = nextPagePath(cfg, body.next);
+  }
+  return ids;
+}
 
 interface DandisetOwner {
   username?: string;
@@ -52,6 +65,7 @@ interface AssetListItem {
   asset_id?: string;
   path?: string;
   size?: number;
+  blob?: string | null;
 }
 
 interface AssetListResponse {
@@ -83,6 +97,7 @@ export async function listEmbargoedTables(
         assetUrl: `${cfg.api}/assets/${asset.asset_id}/download/`,
         downloadUrl: null,
         embargoed: true,
+        contentId: typeof asset.blob === "string" && asset.blob ? asset.blob : null,
       });
     }
     path = nextPagePath(cfg, body.next);

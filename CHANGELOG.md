@@ -4,7 +4,7 @@
 
 #### 🚀 Enhancement
 
-- Browse EMBER now lists public CSV and TSV files pre-indexed with RAVE-compatible headers ([#21](https://github.com/brain-bbqs/ember-rave-visualizer/pull/21))
+- Browse EMBER now combines the shared index with cached local checks to show only RAVE-compatible public and embargoed CSV or TSV files ([#21](https://github.com/brain-bbqs/ember-rave-visualizer/pull/21))
 
 ## 0.2.2
 

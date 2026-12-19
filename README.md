@@ -30,8 +30,8 @@ The app accepts tabular files (`.tsv`/`.csv`) of the following structure:
 [Download an example table](https://brain-bbqs.github.io/ember-rave-visualizer/examples/example-electrodes.tsv) to try out the app with nine contacts in the left amygdala and hippocampus.
 
 Tables can be loaded from your computer, from a public URL, or picked out of the [EMBER archive](https://dandi.emberarchive.org) under Browse EMBER.
-The public browser uses the periodically refreshed [`qualifying-rave-visualizer-content-ids`](https://github.com/ember-cache/qualifying-rave-visualizer-content-ids) index, so it shows only CSV and TSV files with RAVE-compatible headers.
-Sign in with EMBER to also browse your own embargoed datasets; compatibility filtering for private files will follow separately.
+The periodically refreshed [`qualifying-rave-visualizer-content-ids`](https://github.com/ember-cache/qualifying-rave-visualizer-content-ids) index accelerates browsing, while files it has not confirmed are checked in the browser and cached by immutable content ID.
+Sign in with EMBER to also scan your own embargoed datasets; only public or embargoed CSV and TSV files with RAVE-compatible headers are shown.
 
 ---
 

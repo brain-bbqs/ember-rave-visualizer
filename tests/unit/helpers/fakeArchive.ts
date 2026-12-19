@@ -1,5 +1,4 @@
-// A stubbed public compatibility index for browse-pane and app boot tests.
-import { textResponse, type FetchRoute } from "@brain-bbqs/test-utils/vitest";
+import { jsonResponse, textResponse, type FetchRoute } from "@brain-bbqs/test-utils/vitest";
 import { EMBER_ARCHIVE } from "../../../src/lib/archives";
 import {
   isTableFileName,
@@ -16,21 +15,35 @@ export const BUCKET = EMBER_ARCHIVE.origin;
 export const API = "https://api-dandi.emberarchive.org/api";
 export const OAUTH = "https://api-dandi.emberarchive.org/oauth";
 export const INDEX_GENERATED_AT = "2026-12-06T12:00:00Z";
+export const COMPATIBLE_CSV = "Electrode,MNI152_x,MNI152_y,MNI152_z,Label\n1,1,2,3,A1";
+
+export interface FakeTableOptions {
+  indexed?: boolean;
+  compatible?: boolean;
+  body?: string;
+  contentId?: string;
+}
+
+export type FakeTable = [path: string, size: number, options?: FakeTableOptions];
 
 export interface FakeDataset {
   id: string;
   name?: string;
-  /** Table paths and sizes represented in the generated index fixture. */
-  tables?: [string, number][];
+  manifestBytes?: number;
+  tables?: FakeTable[];
 }
 
 export function indexedContentId(id: string, index: number): string {
   return `${id}${String(index).padStart(2, "0")}`;
 }
 
-export function indexedBlobUrl(id: string, index: number): string {
-  const contentId = indexedContentId(id, index);
-  return `${BUCKET}/blobs/${contentId.slice(0, 3)}/${contentId.slice(3, 6)}/${contentId}`;
+function contentId(dataset: FakeDataset, index: number): string {
+  return dataset.tables?.[index]?.[2]?.contentId ?? indexedContentId(dataset.id, index);
+}
+
+export function indexedBlobUrl(id: string, index: number, explicitContentId?: string): string {
+  const idValue = explicitContentId ?? indexedContentId(id, index);
+  return `${BUCKET}/blobs/${idValue.slice(0, 3)}/${idValue.slice(3, 6)}/${idValue}`;
 }
 
 export function compatibilityIndex(datasets: FakeDataset[], notPublic: string[] = []): string {
@@ -48,23 +61,58 @@ export function compatibilityIndex(datasets: FakeDataset[], notPublic: string[] 
   ];
   for (const dataset of datasets) {
     if (notPublic.includes(dataset.id)) continue;
-    const tables = (dataset.tables ?? []).flatMap(([path, size], index) =>
-      isTableFileName(path) && size <= MAX_TABLE_BYTES
-        ? [{ contentId: indexedContentId(dataset.id, index), path, size }]
+    const tables = (dataset.tables ?? []).flatMap(([path, size, options], index) =>
+      isTableFileName(path) && size <= MAX_TABLE_BYTES && options?.indexed !== false && options?.compatible !== false
+        ? [{ contentId: contentId(dataset, index), path, size }]
         : [],
     );
-    if (tables.length) {
-      records.push({
-        [dataset.id]: { name: dataset.name ?? "", version: "draft", tables },
-      });
-    }
+    if (tables.length) records.push({ [dataset.id]: { name: dataset.name ?? "", version: "draft", tables } });
   }
   return records.map((record) => JSON.stringify(record)).join("\n");
 }
 
-/** The published browser index, all datasets public unless named in `notPublic`. */
+function listingXml(datasets: FakeDataset[]): string {
+  const contents = datasets
+    .map(
+      (dataset) =>
+        `<Contents><Key>dandisets/${dataset.id}/draft/assets.jsonld</Key><Size>${dataset.manifestBytes ?? 100}</Size></Contents>`,
+    )
+    .join("");
+  return `<ListBucketResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/">${contents}</ListBucketResult>`;
+}
+
 export function archiveRoutes(datasets: FakeDataset[], notPublic: string[] = []): FetchRoute[] {
   return [
     { match: RAVE_COMPATIBILITY_INDEX_URL, respond: () => textResponse(compatibilityIndex(datasets, notPublic)) },
+    { match: `${BUCKET}/?list-type=2`, respond: () => textResponse(listingXml(datasets)) },
+    {
+      match: `${API}/dandisets/?page_size=1000`,
+      respond: () =>
+        jsonResponse({ results: datasets.filter((d) => !notPublic.includes(d.id)).map((d) => ({ identifier: d.id })) }),
+    },
+    ...datasets.flatMap((dataset): FetchRoute[] => [
+      {
+        match: `${BUCKET}/dandisets/${dataset.id}/draft/dandiset.jsonld`,
+        respond: () => jsonResponse({ name: dataset.name ?? "" }),
+      },
+      {
+        match: `${BUCKET}/dandisets/${dataset.id}/draft/assets.jsonld`,
+        respond: () =>
+          jsonResponse(
+            (dataset.tables ?? []).map(([path, size], index) => ({
+              path,
+              contentSize: size,
+              contentUrl: [indexedBlobUrl(dataset.id, index, contentId(dataset, index))],
+            })),
+          ),
+      },
+      ...(dataset.tables ?? []).map(([path, , options], index): FetchRoute => ({
+        match: indexedBlobUrl(dataset.id, index, contentId(dataset, index)),
+        respond: () =>
+          new Response(options?.body ?? (options?.compatible === false ? "name,value\nnot,rave" : COMPATIBLE_CSV), {
+            headers: { "content-type": path.endsWith(".csv") ? "text/csv" : "text/tab-separated-values" },
+          }),
+      })),
+    ]),
   ];
 }

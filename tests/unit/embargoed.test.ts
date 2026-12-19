@@ -3,7 +3,12 @@ import { jsonResponse, routeFetch, textResponse } from "@brain-bbqs/test-utils/v
 import { resolveConfig } from "@brain-bbqs/ember-client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ArchiveTable } from "../../src/lib/archives";
-import { downloadEmbargoedTable, listEmbargoedTables, listOwnedEmbargoedDandisets } from "../../src/lib/embargoed";
+import {
+  downloadEmbargoedTable,
+  listEmbargoedTables,
+  listOwnedEmbargoedDandisets,
+  listPublicDandisetIds,
+} from "../../src/lib/embargoed";
 
 const API = "https://api-dandi.emberarchive.org/api";
 const cfg = resolveConfig({ dandisetId: "", oauthAccessToken: "tok" });
@@ -15,6 +20,27 @@ function authOf(init?: RequestInit): string | null {
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
+});
+
+describe("listPublicDandisetIds", () => {
+  it("follows anonymous listing pages without forwarding the signed-in token", async () => {
+    const fetchMock = routeFetch([
+      { match: "page=2", respond: () => jsonResponse({ results: [{ identifier: "000002" }], next: null }) },
+      {
+        match: `${API}/dandisets/?page_size=1000`,
+        respond: () => jsonResponse({ results: [{ identifier: "000001" }], next: `${API}/dandisets/?page=2` }),
+      },
+    ]);
+    vi.stubGlobal("fetch", fetchMock);
+    expect(await listPublicDandisetIds(cfg)).toEqual(new Set(["000001", "000002"]));
+    for (const call of fetchMock.calls) expect(authOf(call.init)).toBeNull();
+  });
+
+  it("stops before a request when cancelled", async () => {
+    const controller = new AbortController();
+    controller.abort();
+    await expect(listPublicDandisetIds(cfg, controller.signal)).rejects.toThrow(/cancelled/);
+  });
 });
 
 describe("listOwnedEmbargoedDandisets", () => {
@@ -90,7 +116,7 @@ describe("listEmbargoedTables", () => {
         respond: () =>
           jsonResponse({
             results: [
-              { asset_id: "a1", path: "z/electrodes.tsv", size: 10 },
+              { asset_id: "a1", path: "z/electrodes.tsv", size: 10, blob: "immutable-a1" },
               { asset_id: "a3", path: "video.mp4", size: 10 },
               { path: "no-id.tsv" },
               { asset_id: "a4" },
@@ -108,6 +134,7 @@ describe("listEmbargoedTables", () => {
         assetUrl: `${API}/assets/a2/download/`,
         downloadUrl: null,
         embargoed: true,
+        contentId: null,
       },
       {
         dandisetId: "000004",
@@ -116,6 +143,7 @@ describe("listEmbargoedTables", () => {
         assetUrl: `${API}/assets/a1/download/`,
         downloadUrl: null,
         embargoed: true,
+        contentId: "immutable-a1",
       },
     ]);
   });
@@ -144,6 +172,7 @@ describe("downloadEmbargoedTable", () => {
       assetUrl,
       downloadUrl: null,
       embargoed: true,
+      contentId: "immutable-a1",
     };
     const file = await downloadEmbargoedTable(cfg, embargoed);
     expect(file.name).toBe("sub-01_electrodes.tsv");

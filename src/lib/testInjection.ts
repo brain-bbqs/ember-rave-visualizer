@@ -91,6 +91,7 @@ export function fakeArchiveBrowse(
         assetUrl: url,
         downloadUrl: embargoed ? null : url,
         embargoed,
+        contentId: null,
       };
     });
     tables.set(id, list);

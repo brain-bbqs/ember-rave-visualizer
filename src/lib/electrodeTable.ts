@@ -27,8 +27,7 @@ export function isTableFileName(name: string): boolean {
 // Tab-separated is the default; a header with commas and no tabs is read as CSV, which matches how
 // RAVE's own parser picks the delimiter.
 export function tableDelimiter(text: string): "\t" | "," {
-  const end = text.search(/[\r\n]/);
-  const header = end < 0 ? text : text.slice(0, end);
+  const header = text.split(/\r?\n/).find((line) => line.trim() !== "") ?? "";
   return !header.includes("\t") && header.includes(",") ? "," : "\t";
 }
 
@@ -89,6 +88,21 @@ function finiteNumber(value: string, column: string, rowNumber: number): number 
   const parsed = Number(value);
   if (!Number.isFinite(parsed)) throw new ElectrodeTableError(`Row ${rowNumber} has a non-numeric ${column} value.`);
   return parsed;
+}
+
+/** The header-only contract shared with the compatibility index and local archive scanner. */
+export function hasRaveCompatibleHeader(text: string): boolean {
+  let rows: string[][];
+  try {
+    rows = parseTable(text, tableDelimiter(text));
+  } catch {
+    return false;
+  }
+  const first = rows.find((row) => row.some((field) => field.trim() !== ""));
+  if (!first) return false;
+  const header = first.map((column, index) => (index === 0 ? column.replace(/^\uFEFF/, "") : column));
+  if (new Set(header).size !== header.length) return false;
+  return RAVE_REQUIRED_COLUMNS.every((column) => header.includes(column));
 }
 
 export function validateElectrodeTable(text: string, name = "electrodes.tsv"): ElectrodeTableSummary {

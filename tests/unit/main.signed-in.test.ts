@@ -77,7 +77,7 @@ describe("main.ts boot, signed in", () => {
     await vi.waitFor(() =>
       expect([...el("browse-dandisets").querySelectorAll("li")].map((li) => li.textContent)).toEqual([
         "000001Public Lab1 table",
-        "000009embargoedAda's Lab",
+        "000009embargoedAda's Lab1 table",
       ]),
     );
   });

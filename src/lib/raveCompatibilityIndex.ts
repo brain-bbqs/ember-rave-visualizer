@@ -105,7 +105,7 @@ function parseDandiset(id: string, value: unknown): { dandiset: ArchiveDandiset;
       fail(`The RAVE compatibility index contains an invalid table ${index + 1} for Dandiset ${id}.`);
     }
     const downloadUrl = blobUrl(contentId);
-    return { dandisetId: id, path, size, assetUrl: downloadUrl, downloadUrl, embargoed: false };
+    return { dandisetId: id, path, size, assetUrl: downloadUrl, downloadUrl, embargoed: false, contentId };
   });
 
   return {

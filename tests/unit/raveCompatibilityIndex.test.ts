@@ -58,6 +58,7 @@ describe("parseRaveCompatibilityIndex", () => {
         assetUrl: `${EMBER_ARCHIVE.origin}/blobs/abc/def/abcdef123456`,
         downloadUrl: `${EMBER_ARCHIVE.origin}/blobs/abc/def/abcdef123456`,
         embargoed: false,
+        contentId: "abcdef123456",
       },
     ]);
   });
