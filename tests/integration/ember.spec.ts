@@ -47,4 +47,12 @@ test.describe("EMBER sign-in and browsing", () => {
     await tables.first().click();
     await expect(page.locator("#load-status")).toContainText("Could not download the electrode table");
   });
+
+  test("Browse EMBER hides a dataset without compatible tables", async ({ page }) => {
+    await page.goto("/?test&fake_viewer&remote_listing=0");
+    await expect(page.locator("#browse-dandisets .browse-item")).toHaveCount(0);
+    await expect(page.locator("#browse-dandisets")).toContainText(
+      "No public EMBER dataset currently holds a RAVE-compatible table.",
+    );
+  });
 });

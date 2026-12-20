@@ -4,9 +4,12 @@ import { EMBER_ARCHIVE } from "../../src/lib/archives";
 import { MAX_TABLE_BYTES, RAVE_HEADER_VALIDATOR_VERSION, RAVE_REQUIRED_COLUMNS } from "../../src/lib/electrodeTable";
 import {
   fetchRaveCompatibilityIndex,
+  fetchRaveCompatibilityResults,
   parseRaveCompatibilityIndex,
+  parseRaveCompatibilityResults,
   RAVE_COMPATIBILITY_INDEX_SCHEMA_VERSION,
   RAVE_COMPATIBILITY_INDEX_URL,
+  RAVE_COMPATIBILITY_RESULTS_URL,
 } from "../../src/lib/raveCompatibilityIndex";
 
 const META = {
@@ -126,5 +129,47 @@ describe("fetchRaveCompatibilityIndex", () => {
   it("reports a failed download", async () => {
     const fetcher = vi.fn(() => Promise.resolve(new Response("no", { status: 503 }))) as unknown as typeof fetch;
     await expect(fetchRaveCompatibilityIndex(undefined, fetcher)).rejects.toThrow(/HTTP 503/);
+  });
+});
+
+describe("the complete cached compatibility results", () => {
+  const results = [
+    JSON.stringify({ abcdef123456: { validatorVersion: RAVE_HEADER_VALIDATOR_VERSION, compatible: true } }),
+    JSON.stringify({ fedcba654321: { validatorVersion: RAVE_HEADER_VALIDATOR_VERSION, compatible: false } }),
+  ].join("\n");
+
+  it("keeps both compatible and incompatible immutable content IDs", () => {
+    expect([...parseRaveCompatibilityResults(results)]).toEqual([
+      ["abcdef123456", true],
+      ["fedcba654321", false],
+    ]);
+  });
+
+  it.each([
+    ["content ID", results.replace("abcdef123456", "bad/id")],
+    ["validator version", results.replace('"validatorVersion":1', '"validatorVersion":2')],
+    ["result", results.replace('"compatible":true', '"compatible":"yes"')],
+    ["duplicate", `${results}\n${results.split("\n")[0]}`],
+  ])("rejects an invalid %s", (_, contents) => {
+    expect(() => parseRaveCompatibilityResults(contents)).toThrow(/compatibility results/);
+  });
+
+  it("downloads and decompresses the published result cache", async () => {
+    const fetcher = vi.fn(() =>
+      Promise.resolve(new Response(new Uint8Array(gzipSync(results)), { status: 200 })),
+    ) as unknown as typeof fetch;
+    expect([...(await fetchRaveCompatibilityResults(undefined, fetcher))]).toEqual([
+      ["abcdef123456", true],
+      ["fedcba654321", false],
+    ]);
+    expect(fetcher).toHaveBeenCalledWith(RAVE_COMPATIBILITY_RESULTS_URL, {
+      signal: undefined,
+      cache: "no-cache",
+    });
+  });
+
+  it("reports a failed result-cache download", async () => {
+    const fetcher = vi.fn(() => Promise.resolve(new Response("no", { status: 503 }))) as unknown as typeof fetch;
+    await expect(fetchRaveCompatibilityResults(undefined, fetcher)).rejects.toThrow(/HTTP 503/);
   });
 });

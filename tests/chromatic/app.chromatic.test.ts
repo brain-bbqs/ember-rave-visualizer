@@ -29,6 +29,15 @@ forEachViewport(test, "Main page - Browse EMBER", async ({ page }) => {
   await expectNoHorizontalOverflow(page);
 });
 
+forEachViewport(test, "Main page - Browse EMBER, no compatible tables", async ({ page }) => {
+  await page.goto("/?test&fake_viewer&remote_listing=0");
+  await expect(page.locator("#browse-dandisets")).toContainText(
+    "No public EMBER dataset currently holds a RAVE-compatible table.",
+  );
+  await expect(page.locator("#browse-dandisets .browse-item")).toHaveCount(0);
+  await expectNoHorizontalOverflow(page);
+});
+
 forEachViewport(test, "Main page - signed in, Browse EMBER", async ({ page }) => {
   await page.goto("/?test&fake_viewer&signed_in&remote_listing=7");
   await expect(page.locator("#oauth-avatar")).toHaveText("LS");

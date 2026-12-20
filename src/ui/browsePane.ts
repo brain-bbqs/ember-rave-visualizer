@@ -17,7 +17,11 @@ import {
   listOwnedEmbargoedDandisets,
   listPublicDandisetIds,
 } from "../lib/embargoed";
-import { fetchRaveCompatibilityIndex, type RaveCompatibilityIndex } from "../lib/raveCompatibilityIndex";
+import {
+  fetchRaveCompatibilityIndex,
+  fetchRaveCompatibilityResults,
+  type RaveCompatibilityIndex,
+} from "../lib/raveCompatibilityIndex";
 import { createRaveCompatibilityScanner, type RaveCompatibilityScanner } from "../lib/raveCompatibilityScanner";
 import { downloadTableFile } from "../lib/remoteTable";
 import type { AppElements } from "./elements";
@@ -59,6 +63,7 @@ interface BrowseState {
   discovery: Map<string, Promise<void>>;
   scans: Promise<void>[];
   scanner: RaveCompatibilityScanner;
+  cachedCompatibility: Map<string, boolean>;
   generatedAt: string | null;
   selected: string | null;
   selectedTable: string | null;
@@ -71,6 +76,7 @@ interface BrowseSources {
   publicIds: Set<string> | Error;
   owned: ArchiveDandiset[];
   index: RaveCompatibilityIndex | null;
+  cachedCompatibility: Map<string, boolean>;
 }
 
 function tableIdentity(table: ArchiveTable): string {
@@ -108,6 +114,7 @@ function publicDatasets({ objects, publicIds, index }: BrowseSources): ArchiveDa
 
 function populateBrowseState(current: BrowseState, sources: BrowseSources): void {
   current.datasets = mergeDandisets(publicDatasets(sources), sources.owned);
+  current.cachedCompatibility = sources.cachedCompatibility;
   current.generatedAt = sources.index?.generatedAt ?? null;
   for (const dandiset of current.datasets) current.progress.set(dandiset.id, blankProgress());
   const visibleIds = new Set(current.datasets.filter((dandiset) => !dandiset.embargoed).map((d) => d.id));
@@ -115,6 +122,7 @@ function populateBrowseState(current: BrowseState, sources: BrowseSources): void
   for (const [dandisetId, tables] of sources.index?.tables ?? []) {
     if (!visibleIds.has(dandisetId)) continue;
     for (const table of tables) {
+      if (table.contentId) current.cachedCompatibility.set(table.contentId, true);
       current.scanner.seed(table, true);
       if (degradedDiscovery) addCompatible(current, table);
     }
@@ -165,11 +173,21 @@ export function createBrowsePane(els: BrowsePaneElements, host: BrowsePaneHost):
     return dandiset.name || "";
   }
 
+  function shouldShowDataset(current: BrowseState, dandiset: ArchiveDandiset): boolean {
+    if (compatibleTables(current, dandiset.id).length > 0) return true;
+    const progress = current.progress.get(dandiset.id);
+    return (
+      dandiset.embargoed &&
+      progress !== undefined &&
+      (!progress.discovered || progress.pending > 0 || progress.error !== null)
+    );
+  }
+
   function visibleDatasets(current: BrowseState): ArchiveDandiset[] {
     const query = els.browseFilter.value.trim().toLowerCase();
     return current.datasets.filter((dandiset) => {
       const tables = compatibleTables(current, dandiset.id);
-      if (!dandiset.embargoed && tables.length === 0) return false;
+      if (!shouldShowDataset(current, dandiset)) return false;
       if (!query) return true;
       if (dandiset.id.includes(query) || nameOf(dandiset).toLowerCase().includes(query)) return true;
       return tables.some((table) => table.path.toLowerCase().includes(query));
@@ -177,9 +195,9 @@ export function createBrowsePane(els: BrowsePaneElements, host: BrowsePaneHost):
   }
 
   function countLine(current: BrowseState): string {
-    const visible = visibleDatasets(current);
-    const mine = visible.filter((dandiset) => dandiset.embargoed).length;
-    const publicCount = visible.length - mine;
+    const compatible = current.datasets.filter((dandiset) => compatibleTables(current, dandiset.id).length > 0);
+    const mine = compatible.filter((dandiset) => dandiset.embargoed).length;
+    const publicCount = compatible.length - mine;
     const publicLabel = publicCount === 1 ? "1 public EMBER dataset" : `${publicCount} public EMBER datasets`;
     const privateLabel = mine ? `, plus ${mine} embargoed and yours` : "";
     const freshness = current.generatedAt ? ` Index updated ${current.generatedAt.slice(0, 10)}.` : "";
@@ -193,6 +211,15 @@ export function createBrowsePane(els: BrowsePaneElements, host: BrowsePaneHost):
       if (signal.aborted) return null;
       console.warn("Could not read the RAVE compatibility index; scanning files locally:", error);
       return null;
+    }
+  }
+
+  async function optionalCachedCompatibility(signal: AbortSignal): Promise<Map<string, boolean>> {
+    try {
+      return await fetchRaveCompatibilityResults(signal);
+    } catch (error) {
+      if (!signal.aborted) console.warn("Could not read cached RAVE compatibility results:", error);
+      return new Map();
     }
   }
 
@@ -212,13 +239,14 @@ export function createBrowsePane(els: BrowsePaneElements, host: BrowsePaneHost):
   }
 
   async function readSources(signal: AbortSignal): Promise<BrowseSources> {
-    const [objects, publicIds, owned, index] = await Promise.all([
+    const [objects, publicIds, owned, index, cachedCompatibility] = await Promise.all([
       listManifestObjects(signal).catch(caught),
       listPublicDandisetIds(host.config(), signal).catch(caught),
       listOwnedEmbargoed(signal),
       optionalIndex(signal),
+      optionalCachedCompatibility(signal),
     ]);
-    return { objects, publicIds, owned, index };
+    return { objects, publicIds, owned, index, cachedCompatibility };
   }
 
   async function refresh(): Promise<void> {
@@ -234,6 +262,7 @@ export function createBrowsePane(els: BrowsePaneElements, host: BrowsePaneHost):
       discovery: new Map(),
       scans: [],
       scanner: createRaveCompatibilityScanner(),
+      cachedCompatibility: new Map(),
       generatedAt: null,
       selected: null,
       selectedTable: picked,
@@ -263,7 +292,7 @@ export function createBrowsePane(els: BrowsePaneElements, host: BrowsePaneHost):
     if (thisGeneration !== generation) return;
     populateBrowseState(current, sources);
     renderDandisets();
-    say("Checking EMBER files for RAVE-compatible headers…");
+    say("Using the compatibility cache and looking for new EMBER tables…");
     const previous = reopen ? current.datasets.find((dandiset) => dandiset.id === reopen) : undefined;
     if (previous) void selectDandiset(previous);
 
@@ -307,6 +336,8 @@ export function createBrowsePane(els: BrowsePaneElements, host: BrowsePaneHost):
 
   function queueScan(current: BrowseState, dandiset: ArchiveDandiset, table: ArchiveTable): void {
     const progress = current.progress.get(dandiset.id) as DatasetProgress;
+    const cached = table.contentId ? current.cachedCompatibility.get(table.contentId) : undefined;
+    if (cached !== undefined) current.scanner.seed(table, cached);
     const known = current.scanner.result(table);
     if (known !== undefined) {
       if (known) addCompatible(current, table);

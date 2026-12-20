@@ -9,6 +9,8 @@ import {
 export const RAVE_COMPATIBILITY_INDEX_SCHEMA_VERSION = 1;
 export const RAVE_COMPATIBILITY_INDEX_URL =
   "https://raw.githubusercontent.com/ember-cache/qualifying-rave-visualizer-content-ids/refs/heads/dist/derivatives/rave_compatible_tables.jsonl.gz";
+export const RAVE_COMPATIBILITY_RESULTS_URL =
+  "https://raw.githubusercontent.com/ember-cache/qualifying-rave-visualizer-content-ids/refs/heads/dist/derivatives/rave_table_compatibility.jsonl.gz";
 
 const INDEX_FORMAT = "ember-rave-compatible-tables";
 const META_KEY = "$meta";
@@ -35,16 +37,16 @@ function fail(message: string): never {
   throw new RaveCompatibilityIndexError(message);
 }
 
-function oneRecord(line: string, lineNumber: number): [string, unknown] {
+function oneRecord(line: string, lineNumber: number, source = "index"): [string, unknown] {
   let parsed: unknown;
   try {
     parsed = JSON.parse(line) as unknown;
   } catch {
-    fail(`The RAVE compatibility index has invalid JSON on line ${lineNumber}.`);
+    fail(`The RAVE compatibility ${source}: invalid JSON on line ${lineNumber}.`);
   }
   const record = object(parsed);
   const entries = record ? Object.entries(record) : [];
-  if (entries.length !== 1) fail(`The RAVE compatibility index has an invalid record on line ${lineNumber}.`);
+  if (entries.length !== 1) fail(`The RAVE compatibility ${source}: invalid record on line ${lineNumber}.`);
   return entries[0];
 }
 
@@ -142,6 +144,25 @@ export function parseRaveCompatibilityIndex(text: string): RaveCompatibilityInde
   return { generatedAt, datasets, tables };
 }
 
+export function parseRaveCompatibilityResults(text: string): Map<string, boolean> {
+  const results = new Map<string, boolean>();
+  const lines = text.split(/\r?\n/).filter((line) => line.trim() !== "");
+  for (const [index, line] of lines.entries()) {
+    const [contentId, value] = oneRecord(line, index + 1, "results");
+    const assessment = object(value);
+    if (
+      !CONTENT_ID.test(contentId) ||
+      assessment?.validatorVersion !== RAVE_HEADER_VALIDATOR_VERSION ||
+      typeof assessment.compatible !== "boolean"
+    ) {
+      fail(`The RAVE compatibility results contain an invalid record on line ${index + 1}.`);
+    }
+    if (results.has(contentId)) fail(`The RAVE compatibility results repeat content ID ${contentId}.`);
+    results.set(contentId, assessment.compatible);
+  }
+  return results;
+}
+
 async function responseText(response: Response): Promise<string> {
   // The app receives a real Response. The lightweight response used by unit-test route stubs
   // intentionally implements only text/json, and their index fixture is already uncompressed.
@@ -162,4 +183,13 @@ export async function fetchRaveCompatibilityIndex(
   const response = await fetcher(RAVE_COMPATIBILITY_INDEX_URL, { signal, cache: "no-cache" });
   if (!response.ok) throw new Error(`GET ${RAVE_COMPATIBILITY_INDEX_URL} failed with HTTP ${response.status}`);
   return parseRaveCompatibilityIndex(await responseText(response));
+}
+
+export async function fetchRaveCompatibilityResults(
+  signal?: AbortSignal,
+  fetcher: typeof fetch = fetch,
+): Promise<Map<string, boolean>> {
+  const response = await fetcher(RAVE_COMPATIBILITY_RESULTS_URL, { signal, cache: "no-cache" });
+  if (!response.ok) throw new Error(`GET ${RAVE_COMPATIBILITY_RESULTS_URL} failed with HTTP ${response.status}`);
+  return parseRaveCompatibilityResults(await responseText(response));
 }

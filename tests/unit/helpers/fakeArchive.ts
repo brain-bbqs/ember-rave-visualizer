@@ -9,6 +9,7 @@ import {
 import {
   RAVE_COMPATIBILITY_INDEX_SCHEMA_VERSION,
   RAVE_COMPATIBILITY_INDEX_URL,
+  RAVE_COMPATIBILITY_RESULTS_URL,
 } from "../../../src/lib/raveCompatibilityIndex";
 
 export const BUCKET = EMBER_ARCHIVE.origin;
@@ -71,6 +72,26 @@ export function compatibilityIndex(datasets: FakeDataset[], notPublic: string[] 
   return records.map((record) => JSON.stringify(record)).join("\n");
 }
 
+export function compatibilityResults(datasets: FakeDataset[], notPublic: string[] = []): string {
+  return datasets
+    .filter((dataset) => !notPublic.includes(dataset.id))
+    .flatMap((dataset) =>
+      (dataset.tables ?? []).flatMap(([path, size, options], index) =>
+        isTableFileName(path) && size <= MAX_TABLE_BYTES && options?.indexed !== false
+          ? [
+              JSON.stringify({
+                [contentId(dataset, index)]: {
+                  validatorVersion: RAVE_HEADER_VALIDATOR_VERSION,
+                  compatible: options?.compatible !== false,
+                },
+              }),
+            ]
+          : [],
+      ),
+    )
+    .join("\n");
+}
+
 function listingXml(datasets: FakeDataset[]): string {
   const contents = datasets
     .map(
@@ -84,6 +105,10 @@ function listingXml(datasets: FakeDataset[]): string {
 export function archiveRoutes(datasets: FakeDataset[], notPublic: string[] = []): FetchRoute[] {
   return [
     { match: RAVE_COMPATIBILITY_INDEX_URL, respond: () => textResponse(compatibilityIndex(datasets, notPublic)) },
+    {
+      match: RAVE_COMPATIBILITY_RESULTS_URL,
+      respond: () => textResponse(compatibilityResults(datasets, notPublic)),
+    },
     { match: `${BUCKET}/?list-type=2`, respond: () => textResponse(listingXml(datasets)) },
     {
       match: `${API}/dandisets/?page_size=1000`,

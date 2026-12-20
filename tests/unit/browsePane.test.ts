@@ -3,7 +3,7 @@ import { jsonResponse, routeFetch, textResponse } from "@brain-bbqs/test-utils/v
 import { resolveConfig } from "@brain-bbqs/ember-client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MAX_TABLE_BYTES } from "../../src/lib/electrodeTable";
-import { RAVE_COMPATIBILITY_INDEX_URL } from "../../src/lib/raveCompatibilityIndex";
+import { RAVE_COMPATIBILITY_INDEX_URL, RAVE_COMPATIBILITY_RESULTS_URL } from "../../src/lib/raveCompatibilityIndex";
 import { fakeArchiveBrowse } from "../../src/lib/testInjection";
 import { createBrowsePane, type BrowsePaneElements, type BrowsePaneHost } from "../../src/ui/browsePane";
 import { API, archiveRoutes, compatibilityIndex, type FakeDataset } from "./helpers/fakeArchive";
@@ -163,6 +163,38 @@ describe("the public compatibility index and local fallback", () => {
     for (const call of publicDownloads) expect(new Headers(call.init?.headers).get("Authorization")).toBeNull();
   });
 
+  it("uses cached incompatible results without downloading public table bodies again", async () => {
+    const fetchMock = routeFetch(
+      archiveRoutes([{ id: "000005", name: "Not RAVE", tables: [["ordinary.csv", 100, { compatible: false }]] }]),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    const els = elements();
+    await createBrowsePane(els, host()).refresh();
+    await vi.waitFor(() =>
+      expect(rows(els.browseDandisets)).toEqual(["No public EMBER dataset currently holds a RAVE-compatible table."]),
+    );
+    expect(fetchMock.callsTo("/blobs/")).toEqual([]);
+  });
+
+  it("scans public files locally when the complete cached results cannot be downloaded", async () => {
+    const datasets: FakeDataset[] = [
+      { id: "000005", name: "Not RAVE", tables: [["ordinary.csv", 100, { compatible: false }]] },
+    ];
+    const routes = archiveRoutes(datasets);
+    const fetchMock = routeFetch([
+      { match: RAVE_COMPATIBILITY_RESULTS_URL, respond: () => textResponse("down", 500) },
+      ...routes.filter((route) => route.match !== RAVE_COMPATIBILITY_RESULTS_URL),
+    ]);
+    vi.stubGlobal("fetch", fetchMock);
+    const els = elements();
+    await createBrowsePane(els, host()).refresh();
+    await vi.waitFor(() =>
+      expect(rows(els.browseDandisets)).toEqual(["No public EMBER dataset currently holds a RAVE-compatible table."]),
+    );
+    expect(fetchMock.callsTo("/blobs/")).toHaveLength(1);
+    expect(console.warn).toHaveBeenCalledWith("Could not read cached RAVE compatibility results:", expect.any(Error));
+  });
+
   it("says when no compatible public table is indexed", async () => {
     vi.stubGlobal("fetch", routeFetch(archiveRoutes([{ id: "000002", name: "Beta", tables: [] }])));
     const els = elements();
@@ -275,7 +307,7 @@ describe("a signed-in visitor", () => {
     expect(console.warn).toHaveBeenCalledWith("Could not list your embargoed datasets:", expect.any(Error));
   });
 
-  it("shows empty and oversized owned datasets without offering incompatible files", async () => {
+  it("hides owned datasets that have no compatible files", async () => {
     let assetRead = 0;
     vi.stubGlobal(
       "fetch",
@@ -306,15 +338,78 @@ describe("a signed-in visitor", () => {
     );
     const els = elements();
     await createBrowsePane(els, signedInHost()).refresh();
+    await vi.waitFor(() => expect(els.browseStatus.textContent).toContain("1 public EMBER dataset"));
+    expect(els.browseDandisets.textContent).not.toContain("Empty");
+    expect(els.browseDandisets.textContent).not.toContain("Large");
+  });
 
-    rowButton(els.browseDandisets, "Empty").click();
+  it("explains an empty owned dataset if it was selected while its file list loaded", async () => {
+    let release = (): void => undefined;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    vi.stubGlobal(
+      "fetch",
+      routeFetch([
+        {
+          match: owned,
+          respond: () =>
+            jsonResponse({
+              results: [{ identifier: "000009", embargo_status: "EMBARGOED", draft_version: { name: "Mine" } }],
+            }),
+        },
+        { match: "/dandisets/000009/users/", respond: () => jsonResponse([{ username: "ada" }]) },
+        {
+          match: "/dandisets/000009/versions/draft/assets/",
+          respond: async () => {
+            await held;
+            return jsonResponse({ results: [] });
+          },
+        },
+        ...archiveRoutes([]),
+      ]),
+    );
+    const els = elements();
+    await createBrowsePane(els, signedInHost()).refresh();
+    rowButton(els.browseDandisets, "Mine").click();
+    release();
     await vi.waitFor(() => expect(rows(els.browseTables)).toEqual(["This dataset holds no .tsv or .csv tables."]));
-    expect(rowButton(els.browseDandisets, "Empty").textContent).toContain("no tables");
+    expect(els.browseDandisets.textContent).not.toContain("Mine");
+  });
 
-    rowButton(els.browseDandisets, "Large").click();
+  it("explains an incompatible owned dataset if it was selected while its files were checked", async () => {
+    let release = (): void => undefined;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    const fetchMock = routeFetch([
+      {
+        match: owned,
+        respond: () =>
+          jsonResponse({
+            results: [{ identifier: "000009", embargo_status: "EMBARGOED", draft_version: { name: "Mine" } }],
+          }),
+      },
+      { match: "/dandisets/000009/users/", respond: () => jsonResponse([{ username: "ada" }]) },
+      {
+        match: "/dandisets/000009/versions/draft/assets/",
+        respond: () => jsonResponse({ results: [{ asset_id: "a1", blob: "not-rave", path: "notes.csv", size: 20 }] }),
+      },
+      {
+        match: "/assets/a1/download/",
+        respond: async () => {
+          await held;
+          return new Response("name,value");
+        },
+      },
+      ...archiveRoutes([]),
+    ]);
+    vi.stubGlobal("fetch", fetchMock);
+    const els = elements();
+    await createBrowsePane(els, signedInHost()).refresh();
+    await vi.waitFor(() => expect(fetchMock.callsTo("/assets/a1/download/")).toHaveLength(1));
+    rowButton(els.browseDandisets, "Mine").click();
+    release();
     await vi.waitFor(() =>
       expect(rows(els.browseTables)).toEqual(["This dataset holds no RAVE-compatible .tsv or .csv tables."]),
     );
+    expect(els.browseDandisets.textContent).not.toContain("Mine");
   });
 
   it("reports a private file-list failure", async () => {
