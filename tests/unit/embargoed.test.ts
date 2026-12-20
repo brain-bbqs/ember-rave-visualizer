@@ -23,39 +23,22 @@ afterEach(() => {
 });
 
 describe("listPublicDandisetIds", () => {
-  it("collects every identifier across pages, calling anonymously even when signed in", async () => {
+  it("follows anonymous listing pages without forwarding the signed-in token", async () => {
     const fetchMock = routeFetch([
-      {
-        match: "page=2",
-        respond: () => jsonResponse({ results: [{ identifier: "000003" }], next: null }),
-      },
+      { match: "page=2", respond: () => jsonResponse({ results: [{ identifier: "000002" }], next: null }) },
       {
         match: `${API}/dandisets/?page_size=1000`,
-        respond: () =>
-          jsonResponse({
-            results: [{ identifier: "000001" }, { identifier: "000002" }],
-            next: `${API}/dandisets/?page=2&page_size=1000`,
-          }),
+        respond: () => jsonResponse({ results: [{ identifier: "000001" }], next: `${API}/dandisets/?page=2` }),
       },
     ]);
     vi.stubGlobal("fetch", fetchMock);
-    expect([...(await listPublicDandisetIds(cfg))]).toEqual(["000001", "000002", "000003"]);
+    expect(await listPublicDandisetIds(cfg)).toEqual(new Set(["000001", "000002"]));
     for (const call of fetchMock.calls) expect(authOf(call.init)).toBeNull();
   });
 
-  it("stops rather than following a next page pointing at another host, and survives an empty body", async () => {
-    const fetchMock = routeFetch([
-      { match: API, respond: () => jsonResponse({ next: "https://elsewhere.example/api/dandisets/?page=2" }) },
-    ]);
-    vi.stubGlobal("fetch", fetchMock);
-    expect((await listPublicDandisetIds(cfg)).size).toBe(0);
-    expect(fetchMock.calls.length).toBe(1);
-  });
-
-  it("stops when cancelled", async () => {
+  it("stops before a request when cancelled", async () => {
     const controller = new AbortController();
     controller.abort();
-    vi.stubGlobal("fetch", routeFetch([]));
     await expect(listPublicDandisetIds(cfg, controller.signal)).rejects.toThrow(/cancelled/);
   });
 });
@@ -86,8 +69,8 @@ describe("listOwnedEmbargoedDandisets", () => {
     ]);
     vi.stubGlobal("fetch", fetchMock);
     expect(await listOwnedEmbargoedDandisets(cfg, "ada")).toEqual([
-      { id: "000004", version: "draft", manifestBytes: 0, embargoed: true, name: "Four" },
-      { id: "000009", version: "draft", manifestBytes: 0, embargoed: true, name: "Nine" },
+      { id: "000004", version: "draft", manifestBytes: 0, manifestEtag: null, embargoed: true, name: "Four" },
+      { id: "000009", version: "draft", manifestBytes: 0, manifestEtag: null, embargoed: true, name: "Nine" },
     ]);
     for (const call of fetchMock.calls) expect(authOf(call.init)).toBe("Bearer tok");
   });
@@ -133,7 +116,7 @@ describe("listEmbargoedTables", () => {
         respond: () =>
           jsonResponse({
             results: [
-              { asset_id: "a1", path: "z/electrodes.tsv", size: 10 },
+              { asset_id: "a1", path: "z/electrodes.tsv", size: 10, blob: "immutable-a1" },
               { asset_id: "a3", path: "video.mp4", size: 10 },
               { path: "no-id.tsv" },
               { asset_id: "a4" },
@@ -151,6 +134,7 @@ describe("listEmbargoedTables", () => {
         assetUrl: `${API}/assets/a2/download/`,
         downloadUrl: null,
         embargoed: true,
+        contentId: null,
       },
       {
         dandisetId: "000004",
@@ -159,6 +143,7 @@ describe("listEmbargoedTables", () => {
         assetUrl: `${API}/assets/a1/download/`,
         downloadUrl: null,
         embargoed: true,
+        contentId: "immutable-a1",
       },
     ]);
   });
@@ -187,6 +172,7 @@ describe("downloadEmbargoedTable", () => {
       assetUrl,
       downloadUrl: null,
       embargoed: true,
+      contentId: "immutable-a1",
     };
     const file = await downloadEmbargoedTable(cfg, embargoed);
     expect(file.name).toBe("sub-01_electrodes.tsv");

@@ -91,10 +91,18 @@ export function fakeArchiveBrowse(
         assetUrl: url,
         downloadUrl: embargoed ? null : url,
         embargoed,
+        contentId: null,
       };
     });
     tables.set(id, list);
-    datasets.push({ id, version: "draft", manifestBytes: 4_096, embargoed, name: `Test dataset ${d + 1}` });
+    datasets.push({
+      id,
+      version: "draft",
+      manifestBytes: 4_096,
+      manifestEtag: null,
+      embargoed,
+      name: `Test dataset ${d + 1}`,
+    });
   }
   return { datasets, tables };
 }

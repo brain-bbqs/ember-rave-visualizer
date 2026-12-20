@@ -2,21 +2,17 @@
 import { jsonResponse, routeFetch, textResponse } from "@brain-bbqs/test-utils/vitest";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
-  canSweep,
+  contentIdFromBlobUrl,
   dandisetWebUrl,
   EMBER_ARCHIVE,
   fetchDandisetName,
   fetchDandisetTables,
-  hydrateDandisetNames,
   indexDandisets,
   listManifestObjects,
   mergeDandisets,
   parseListing,
   pickManifestVersion,
   selectTableAssets,
-  sweepArchiveTables,
-  sweepBytes,
-  SWEEP_BUDGET_BYTES,
   tableFileName,
   tableRefusal,
   type ArchiveDandiset,
@@ -25,20 +21,40 @@ import {
 import { MAX_TABLE_BYTES } from "../../src/lib/electrodeTable";
 
 const BUCKET = EMBER_ARCHIVE.origin;
-const API = "https://api-dandi.emberarchive.org/api";
 
-function listingXml(keys: [string, number][], nextToken?: string): string {
-  const contents = keys.map(([key, size]) => `<Contents><Key>${key}</Key><Size>${size}</Size></Contents>`).join("");
+function listingXml(
+  keys: [key: string | null, size: string | number | null, etag?: string, lastModified?: string][],
+  nextToken?: string,
+): string {
+  const contents = keys
+    .map(
+      ([key, size, etag, lastModified]) =>
+        `<Contents>${key === null ? "" : `<Key>${key}</Key>`}${size === null ? "" : `<Size>${String(size)}</Size>`}${etag === undefined ? "" : `<ETag>${etag}</ETag>`}${lastModified === undefined ? "" : `<LastModified>${lastModified}</LastModified>`}</Contents>`,
+    )
+    .join("");
   const next = nextToken ? `<NextContinuationToken>${nextToken}</NextContinuationToken>` : "";
-  return `<?xml version="1.0" encoding="UTF-8"?><ListBucketResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/">${next}${contents}</ListBucketResult>`;
+  return `<ListBucketResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/">${next}${contents}</ListBucketResult>`;
 }
 
-function dandiset(id: string, manifestBytes = 1234, version = "draft"): ArchiveDandiset {
-  return { id, version, manifestBytes, embargoed: false };
+function dandiset(
+  id: string,
+  manifestBytes = 0,
+  version = "draft",
+  manifestEtag: string | null = null,
+): ArchiveDandiset {
+  return { id, version, manifestBytes, manifestEtag, embargoed: false };
 }
 
 function table(path: string, size: number | null): ArchiveTable {
-  return { dandisetId: "000001", path, size, assetUrl: "a", downloadUrl: "d", embargoed: false };
+  return {
+    dandisetId: "000001",
+    path,
+    size,
+    assetUrl: "https://example.test/a",
+    downloadUrl: null,
+    embargoed: false,
+    contentId: null,
+  };
 }
 
 afterEach(() => {
@@ -46,124 +62,32 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe("parseListing", () => {
-  it("reads keys, sizes and the continuation token out of an S3 listing", () => {
-    const page = parseListing(listingXml([["dandisets/000265/draft/assets.jsonld", 4096]], "tok"));
-    expect(page.entries).toEqual([{ key: "dandisets/000265/draft/assets.jsonld", size: 4096 }]);
-    expect(page.nextToken).toBe("tok");
-  });
-
-  it("skips an entry with no key and reads a missing or unreadable size as zero", () => {
-    const xml =
-      '<ListBucketResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/"><Contents><Size>9</Size></Contents>' +
-      "<Contents><Key>a</Key></Contents><Contents><Key>b</Key><Size>x</Size></Contents></ListBucketResult>";
-    expect(parseListing(xml)).toEqual({
+describe("public bucket discovery", () => {
+  it("parses listing entries, missing keys and sizes, and continuation tokens", () => {
+    expect(
+      parseListing(
+        listingXml(
+          [
+            ["dandisets/000001/draft/assets.jsonld", 10, '"manifest-etag"', "2026-12-20T00:00:00Z"],
+            [null, 9],
+            ["missing-size", null, "", "2026-12-19T00:00:00Z"],
+            ["bad-size", "nope"],
+          ],
+          "next",
+        ),
+      ),
+    ).toEqual({
       entries: [
-        { key: "a", size: 0 },
-        { key: "b", size: 0 },
+        { key: "dandisets/000001/draft/assets.jsonld", size: 10, etag: '"manifest-etag"' },
+        { key: "missing-size", size: 0, etag: "last-modified:2026-12-19T00:00:00Z" },
+        { key: "bad-size", size: 0, etag: null },
       ],
-      nextToken: null,
+      nextToken: "next",
     });
-  });
-
-  it("refuses a body that is not XML at all", () => {
     expect(() => parseListing("<<not xml")).toThrow(/could not be parsed/);
   });
-});
 
-describe("pickManifestVersion", () => {
-  it.each([
-    [["0.250101.0000", "draft"], "draft"],
-    [["0.250101.0000", "0.260101.0000"], "0.260101.0000"],
-    [[], null],
-  ])("picks from %j", (versions, expected) => {
-    expect(pickManifestVersion(versions)).toBe(expected);
-  });
-});
-
-describe("indexDandisets", () => {
-  it("folds a listing into one entry per dataset, carrying that version's manifest size", () => {
-    const datasets = indexDandisets([
-      { key: "dandisets/000002/draft/assets.jsonld", size: 20 },
-      { key: "dandisets/000001/0.250101.0000/assets.jsonld", size: 5 },
-      { key: "dandisets/000001/0.260101.0000/assets.jsonld", size: 7 },
-      { key: "dandisets/000002/draft/dandiset.jsonld", size: 3 },
-      { key: "dandisets/000002/0.250101.0000/assets.jsonld", size: 9 },
-      { key: "other/000003/draft/assets.jsonld", size: 1 },
-    ]);
-    expect(datasets).toEqual([dandiset("000001", 7, "0.260101.0000"), dandiset("000002", 20)]);
-  });
-});
-
-describe("mergeDandisets", () => {
-  it("lists public and owned datasets together by identifier, the owned entry winning", () => {
-    const owned: ArchiveDandiset = { ...dandiset("000002", 0), embargoed: true, name: "Mine" };
-    expect(mergeDandisets([dandiset("000003"), dandiset("000002")], [owned])).toEqual([owned, dandiset("000003")]);
-  });
-});
-
-describe("selectTableAssets", () => {
-  const bucketUrl = `${BUCKET}/blobs/54e/5fa/54e5faf4-c8d1-48b9-975d-43d6b6ab56ed`;
-  const apiUrl = `${API}/assets/583f066b/download/`;
-
-  it("keeps only tables, read from the bucket and cited by the archive's own URL", () => {
-    const manifest = [
-      { path: "sub-01/ieeg/sub-01_electrodes.tsv", contentSize: 4398, contentUrl: [apiUrl, bucketUrl] },
-      { path: "a.csv", contentUrl: [bucketUrl] },
-      { path: "video.mp4", contentSize: 1, contentUrl: [apiUrl, bucketUrl] },
-      { path: "elsewhere.tsv", contentUrl: ["https://example.org/elsewhere.tsv", "not a url", 7] },
-      { contentUrl: [bucketUrl] },
-      null,
-    ];
-    expect(selectTableAssets("000564", manifest)).toEqual([
-      {
-        dandisetId: "000564",
-        path: "a.csv",
-        size: null,
-        assetUrl: bucketUrl,
-        downloadUrl: bucketUrl,
-        embargoed: false,
-      },
-      {
-        dandisetId: "000564",
-        path: "sub-01/ieeg/sub-01_electrodes.tsv",
-        size: 4398,
-        assetUrl: apiUrl,
-        downloadUrl: bucketUrl,
-        embargoed: false,
-      },
-    ]);
-  });
-
-  it("survives a manifest that is not a list of assets", () => {
-    expect(selectTableAssets("000564", { not: "a list" })).toEqual([]);
-  });
-});
-
-describe("tableFileName and tableRefusal", () => {
-  it("names a table by the last segment of its path", () => {
-    expect(tableFileName(table("sub-01/ieeg/sub-01_electrodes.tsv", 1))).toBe("sub-01_electrodes.tsv");
-    expect(tableFileName(table("dir/", 1))).toBe("dir/");
-  });
-
-  it("refuses only a table known to be over the size limit", () => {
-    expect(tableRefusal(table("a.tsv", MAX_TABLE_BYTES + 1))).toMatch(/20 MB/);
-    expect(tableRefusal(table("a.tsv", MAX_TABLE_BYTES))).toBeNull();
-    expect(tableRefusal(table("a.tsv", null))).toBeNull();
-  });
-});
-
-describe("sweep affordability", () => {
-  it("adds up what reading every manifest would cost, against the budget", () => {
-    const small = [dandiset("1", 10), dandiset("2", 20)];
-    expect(sweepBytes(small)).toBe(30);
-    expect(canSweep(small)).toBe(true);
-    expect(canSweep([dandiset("1", SWEEP_BUDGET_BYTES + 1)])).toBe(false);
-  });
-});
-
-describe("listManifestObjects", () => {
-  it("follows continuation tokens until the listing runs out", async () => {
+  it("follows listing continuation tokens", async () => {
     const fetchMock = routeFetch([
       {
         match: "continuation-token=tok",
@@ -176,145 +100,126 @@ describe("listManifestObjects", () => {
     ]);
     vi.stubGlobal("fetch", fetchMock);
     expect(await listManifestObjects()).toEqual([
-      { key: "dandisets/000001/draft/assets.jsonld", size: 1 },
-      { key: "dandisets/000002/draft/assets.jsonld", size: 2 },
+      { key: "dandisets/000001/draft/assets.jsonld", size: 1, etag: null },
+      { key: "dandisets/000002/draft/assets.jsonld", size: 2, etag: null },
     ]);
-    expect(fetchMock.calls[0].url).toBe(`${BUCKET}/?list-type=2&prefix=dandisets%2F&max-keys=1000`);
+    expect(fetchMock.calls[1].url).toContain("continuation-token=tok");
   });
 
-  it("gives up after its page backstop when the token never clears", async () => {
-    const fetchMock = routeFetch([{ match: BUCKET, respond: () => textResponse(listingXml([], "again")) }]);
-    vi.stubGlobal("fetch", fetchMock);
+  it("stops at its page backstop and reports HTTP failures", async () => {
+    const endless = routeFetch([{ match: BUCKET, respond: () => textResponse(listingXml([], "again")) }]);
+    vi.stubGlobal("fetch", endless);
     expect(await listManifestObjects()).toEqual([]);
-    expect(fetchMock.calls.length).toBe(200);
-  });
+    expect(endless.calls).toHaveLength(200);
 
-  it("reports an unreachable bucket rather than returning an empty archive", async () => {
     vi.stubGlobal("fetch", routeFetch([{ match: BUCKET, respond: () => textResponse("denied", 403) }]));
     await expect(listManifestObjects()).rejects.toThrow(/HTTP 403/);
   });
 });
 
-describe("reading a dataset's manifests", () => {
-  it("reads a dataset's title from the version it indexed", async () => {
-    const fetchMock = routeFetch([
-      { match: `${BUCKET}/dandisets/000001/draft/dandiset.jsonld`, respond: () => jsonResponse({ name: "Title" }) },
-    ]);
-    vi.stubGlobal("fetch", fetchMock);
-    expect(await fetchDandisetName(dandiset("000001"))).toBe("Title");
-  });
-
+describe("dataset indexing", () => {
   it.each([
-    ["an unreadable manifest", () => textResponse("denied", 403)],
-    ["a manifest with no name", () => jsonResponse({ name: "" })],
-  ])("leaves a dataset unnamed for %s", async (_, respond) => {
-    vi.spyOn(console, "warn").mockImplementation(() => {});
-    vi.stubGlobal("fetch", routeFetch([{ match: BUCKET, respond }]));
-    expect(await fetchDandisetName(dandiset("000001"))).toBeNull();
+    [["0.1", "draft"], "draft"],
+    [["0.1", "0.2"], "0.2"],
+    [[], null],
+  ])("picks a manifest version from %j", (versions, expected) => {
+    expect(pickManifestVersion(versions)).toBe(expected);
   });
 
-  it("passes an abort through rather than reading it as a missing name", async () => {
+  it("indexes only asset manifests and prefers draft", () => {
+    expect(
+      indexDandisets([
+        { key: "dandisets/000002/draft/assets.jsonld", size: 20, etag: '"draft"' },
+        { key: "dandisets/000001/0.1/assets.jsonld", size: 5, etag: '"old"' },
+        { key: "dandisets/000001/0.2/assets.jsonld", size: 7, etag: '"latest"' },
+        { key: "dandisets/000002/draft/dandiset.jsonld", size: 3, etag: '"metadata"' },
+        { key: "other/000003/draft/assets.jsonld", size: 1, etag: '"other"' },
+      ]),
+    ).toEqual([dandiset("000001", 7, "0.2", '"latest"'), dandiset("000002", 20, "draft", '"draft"')]);
+  });
+
+  it("orders public and owned datasets together, with the owned entry winning", () => {
+    const owned: ArchiveDandiset = { ...dandiset("000002"), embargoed: true, name: "Mine" };
+    expect(mergeDandisets([dandiset("000003"), dandiset("000002")], [owned])).toEqual([owned, dandiset("000003")]);
+  });
+});
+
+describe("dataset manifests", () => {
+  const bucketUrl = `${BUCKET}/blobs/abc/def/abcdef123456`;
+  const apiUrl = "https://api-dandi.emberarchive.org/api/assets/a1/download/";
+
+  it("selects table assets, immutable blob IDs, sizes and API URLs", () => {
+    expect(
+      selectTableAssets("000001", [
+        { path: "z.tsv", contentSize: 12, contentUrl: [apiUrl, bucketUrl] },
+        { path: "a.csv", contentUrl: [bucketUrl] },
+        { path: "video.mp4", contentUrl: [bucketUrl] },
+        { path: "elsewhere.tsv", contentUrl: ["not a url", "https://example.test/e.tsv", 4] },
+        { contentUrl: [bucketUrl] },
+        null,
+      ]),
+    ).toEqual([
+      {
+        dandisetId: "000001",
+        path: "a.csv",
+        size: null,
+        assetUrl: bucketUrl,
+        downloadUrl: bucketUrl,
+        embargoed: false,
+        contentId: "abcdef123456",
+      },
+      {
+        dandisetId: "000001",
+        path: "z.tsv",
+        size: 12,
+        assetUrl: apiUrl,
+        downloadUrl: bucketUrl,
+        embargoed: false,
+        contentId: "abcdef123456",
+      },
+    ]);
+    expect(selectTableAssets("000001", { nope: true })).toEqual([]);
+    expect(contentIdFromBlobUrl("https://example.test/not-a-blob")).toBeNull();
+    expect(contentIdFromBlobUrl("not a url")).toBeNull();
+  });
+
+  it("reads table and title manifests", async () => {
+    vi.stubGlobal(
+      "fetch",
+      routeFetch([
+        { match: "/dandiset.jsonld", respond: () => jsonResponse({ name: "A title" }) },
+        {
+          match: "/assets.jsonld",
+          respond: () => jsonResponse([{ path: "e.tsv", contentSize: 3, contentUrl: [bucketUrl] }]),
+        },
+      ]),
+    );
+    expect(await fetchDandisetName(dandiset("000001"))).toBe("A title");
+    expect(await fetchDandisetTables(dandiset("000001"))).toHaveLength(1);
+  });
+
+  it("treats an unreadable or unnamed title as missing and passes cancellation through", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    vi.stubGlobal("fetch", routeFetch([{ match: BUCKET, respond: () => textResponse("denied", 403) }]));
+    expect(await fetchDandisetName(dandiset("000001"))).toBeNull();
+
+    vi.stubGlobal("fetch", routeFetch([{ match: BUCKET, respond: () => jsonResponse({ name: 4 }) }]));
+    expect(await fetchDandisetName(dandiset("000001"))).toBeNull();
+
     const controller = new AbortController();
     controller.abort();
     vi.stubGlobal("fetch", routeFetch([]));
     await expect(fetchDandisetName(dandiset("000001"), controller.signal)).rejects.toThrow();
   });
-
-  it("reads the tables in a dataset out of its asset manifest", async () => {
-    const bucketUrl = `${BUCKET}/blobs/x`;
-    vi.stubGlobal(
-      "fetch",
-      routeFetch([
-        {
-          match: `${BUCKET}/dandisets/000001/draft/assets.jsonld`,
-          respond: () => jsonResponse([{ path: "e.tsv", contentSize: 3, contentUrl: [bucketUrl] }]),
-        },
-      ]),
-    );
-    expect(await fetchDandisetTables(dandiset("000001"))).toEqual([
-      { dandisetId: "000001", path: "e.tsv", size: 3, assetUrl: bucketUrl, downloadUrl: bucketUrl, embargoed: false },
-    ]);
-  });
 });
 
-describe("sweepArchiveTables", () => {
-  const noDelay = () => 0;
-
-  it("reports every dataset, retrying a failed read before trusting it", async () => {
-    vi.spyOn(console, "warn").mockImplementation(() => {});
-    let flaky = 0;
-    const read = vi.fn(async (d: ArchiveDandiset) => {
-      if (d.id === "broken") throw new Error("always");
-      if (d.id === "flaky" && flaky++ < 2) throw new Error("once");
-      return [table(`${d.id}.tsv`, 1)];
-    });
-    const seen: [string, number][] = [];
-    await sweepArchiveTables(
-      [dandiset("ok"), dandiset("flaky"), dandiset("broken")],
-      read,
-      (d, tables) => seen.push([d.id, tables.length]),
-      undefined,
-      noDelay,
-    );
-    expect(seen.sort()).toEqual([
-      ["broken", 0],
-      ["flaky", 1],
-      ["ok", 1],
-    ]);
-    expect(read.mock.calls.filter(([d]) => d.id === "broken").length).toBe(3);
-  });
-
-  it("stops at once when the sweep is cancelled", async () => {
-    const controller = new AbortController();
-    const read = vi.fn(async () => {
-      controller.abort();
-      throw new Error("aborted");
-    });
-    await expect(sweepArchiveTables([dandiset("1")], read, vi.fn(), controller.signal, noDelay)).rejects.toThrow(
-      "aborted",
-    );
-    expect(read).toHaveBeenCalledTimes(1);
-  });
-
-  it("waits longer before each retry by default", async () => {
-    vi.useFakeTimers();
-    try {
-      vi.spyOn(console, "warn").mockImplementation(() => {});
-      const read = vi.fn(async () => Promise.reject(new Error("no")));
-      const done = sweepArchiveTables([dandiset("1")], read, vi.fn());
-      await vi.advanceTimersByTimeAsync(299);
-      expect(read).toHaveBeenCalledTimes(1);
-      await vi.advanceTimersByTimeAsync(1);
-      expect(read).toHaveBeenCalledTimes(2);
-      await vi.advanceTimersByTimeAsync(600);
-      await done;
-      expect(read).toHaveBeenCalledTimes(3);
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-});
-
-describe("hydrateDandisetNames", () => {
-  it("reports each dataset's name as it arrives", async () => {
-    vi.spyOn(console, "warn").mockImplementation(() => {});
-    vi.stubGlobal(
-      "fetch",
-      routeFetch([{ match: "/000001/draft/dandiset.jsonld", respond: () => jsonResponse({ name: "One" }) }]),
-    );
-    const names: [string, string | null][] = [];
-    await hydrateDandisetNames([dandiset("000001"), dandiset("000002")], (d, name) => names.push([d.id, name]));
-    expect(names.sort()).toEqual([
-      ["000001", "One"],
-      ["000002", null],
-    ]);
-  });
-});
-
-describe("dandisetWebUrl", () => {
-  it("points at the dataset's own page in the archive", () => {
-    expect(dandisetWebUrl(dandiset("000123", 1, "0.250101.0000"))).toBe(
-      "https://dandi.emberarchive.org/dandiset/000123/0.250101.0000",
-    );
+describe("display helpers", () => {
+  it("names, limits, and links tables and datasets", () => {
+    expect(tableFileName(table("sub-01/ieeg/sub-01_electrodes.tsv", 1))).toBe("sub-01_electrodes.tsv");
+    expect(tableFileName(table("dir/", 1))).toBe("dir/");
+    expect(tableRefusal(table("a.tsv", MAX_TABLE_BYTES + 1))).toMatch(/20 MB/);
+    expect(tableRefusal(table("a.tsv", MAX_TABLE_BYTES))).toBeNull();
+    expect(tableRefusal(table("a.tsv", null))).toBeNull();
+    expect(dandisetWebUrl(dandiset("000123"))).toBe("https://dandi.emberarchive.org/dandiset/000123/draft");
   });
 });

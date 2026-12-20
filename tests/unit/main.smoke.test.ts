@@ -40,13 +40,13 @@ describe("main.ts boot", () => {
   });
 
   it("opens Browse EMBER, saying so when the archive cannot be reached", async () => {
-    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const warning = vi.spyOn(console, "warn").mockImplementation(() => {});
     el("source-ember-btn").click();
     expect(el("ember-source-pane").hidden).toBe(false);
     expect(el("browse-signin-hint").hidden).toBe(false);
     await vi.waitFor(() => expect(el("browse-status").textContent).toMatch(/^Could not read the EMBER archive/));
-    expect(error).toHaveBeenCalled();
-    error.mockRestore();
+    expect(warning).toHaveBeenCalled();
+    warning.mockRestore();
   });
 
   it("switches between local and remote URL sources", () => {

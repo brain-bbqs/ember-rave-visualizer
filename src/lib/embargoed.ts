@@ -9,27 +9,18 @@ import { isTableFileName } from "./electrodeTable";
 import { downloadTableFile } from "./remoteTable";
 import { tableFileName, type ArchiveDandiset, type ArchiveTable } from "./archives";
 
-// The half of the browse pane the public bucket cannot answer, as in clip-extractor's
-// lib/embargoed.ts: what is actually public, which embargoed datasets a signed-in visitor owns,
-// what tables are in one, and the bytes of a chosen table, all asked of the archive's API.
-
-/** Pages read while listing every public dandiset before the walk gives up, at the page size below. */
 const MAX_PUBLIC_LIST_PAGES = 50;
 const PUBLIC_LIST_PAGE_SIZE = 1000;
 
-/**
- * Every dandiset identifier the archive hands an anonymous caller: the authoritative set of what is
- * public. A dataset embargoed against everyone but its owner is listed in the bucket too, so a
- * bucket candidate is trusted only once its identifier turns up here.
- */
+/** Public identifiers from an anonymous call, so bucket candidates never reveal embargoed data. */
 export async function listPublicDandisetIds(cfg: ArchiveConfig, signal?: AbortSignal): Promise<Set<string>> {
   const anonymous: ArchiveConfig = { ...cfg, accessToken: "" };
   const ids = new Set<string>();
   let path: string | null = `/dandisets/?page_size=${PUBLIC_LIST_PAGE_SIZE}`;
-  for (let page = 0; path && page < MAX_PUBLIC_LIST_PAGES; page++) {
+  for (let page = 0; path && page < MAX_PUBLIC_LIST_PAGES; page += 1) {
     if (signal?.aborted) throw new Error("Listing cancelled.");
     const body: DandisetListResponse = (await apiFetch<DandisetListResponse>(anonymous, path)) ?? {};
-    for (const d of body.results ?? []) ids.add(d.identifier);
+    for (const dandiset of body.results ?? []) ids.add(dandiset.identifier);
     path = nextPagePath(cfg, body.next);
   }
   return ids;
@@ -57,7 +48,14 @@ export async function listOwnedEmbargoedDandisets(cfg: ArchiveConfig, username: 
   const resp = await apiFetch<DandisetListResponse>(cfg, "/dandisets/?user=me&embargoed=true&page_size=1000");
   const candidates = (resp?.results ?? [])
     .filter((d) => d.embargo_status === "EMBARGOED")
-    .map((d) => ({ id: d.identifier, version: "draft", manifestBytes: 0, embargoed: true, name: listedTitle(d) }));
+    .map((d) => ({
+      id: d.identifier,
+      version: "draft",
+      manifestBytes: 0,
+      manifestEtag: null,
+      embargoed: true,
+      name: listedTitle(d),
+    }));
 
   const owned = await Promise.all(
     candidates.map((d) =>
@@ -74,6 +72,7 @@ interface AssetListItem {
   asset_id?: string;
   path?: string;
   size?: number;
+  blob?: string | null;
 }
 
 interface AssetListResponse {
@@ -105,6 +104,7 @@ export async function listEmbargoedTables(
         assetUrl: `${cfg.api}/assets/${asset.asset_id}/download/`,
         downloadUrl: null,
         embargoed: true,
+        contentId: typeof asset.blob === "string" && asset.blob ? asset.blob : null,
       });
     }
     path = nextPagePath(cfg, body.next);

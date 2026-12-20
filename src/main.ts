@@ -299,8 +299,8 @@ void signInReady.then(() => {
 });
 
 initDropzone(els, loadLocalFile);
-// Reading the archive costs a bucket listing and a manifest per dataset, so nothing is read until
-// somebody opens the pane, and not before a sign-in landing on this load has finished.
+// Archive discovery and bounded compatibility scanning start only when somebody opens the pane,
+// and not before a sign-in landing on this load has finished.
 let browseOpened: Promise<void> | null = null;
 const sourcePicker = initSourcePicker(els, {
   onRemoteUrl: (url) => void loadRemoteUrl(url),

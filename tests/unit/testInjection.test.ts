@@ -83,6 +83,7 @@ describe("fakeArchiveBrowse", () => {
       assetUrl: "https://test-injection.invalid/214000/sub-01_electrodes.tsv",
       downloadUrl: "https://test-injection.invalid/214000/sub-01_electrodes.tsv",
       embargoed: false,
+      contentId: null,
     });
   });
 

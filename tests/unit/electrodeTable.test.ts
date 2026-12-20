@@ -2,6 +2,7 @@
 import { describe, expect, it } from "vitest";
 import {
   ElectrodeTableError,
+  hasRaveCompatibleHeader,
   isTableFileName,
   MAX_TABLE_BYTES,
   readElectrodeTable,
@@ -38,8 +39,22 @@ describe("tableDelimiter", () => {
     ["a header with tabs and commas", "Electrode\tLabel,Name\n1\tA,1", "\t"],
     ["a header with neither", "Electrode\n1", "\t"],
     ["an empty document", "", "\t"],
+    ["a CSV header after a blank line", "\nElectrode,MNI152_x,MNI152_y,MNI152_z,Label", ","],
   ])("reads %s as %j", (_case, text, delimiter) => {
     expect(tableDelimiter(text)).toBe(delimiter);
+  });
+});
+
+describe("hasRaveCompatibleHeader", () => {
+  it.each([
+    ["the exact required columns", `\n\uFEFF${HEADER}\tExtra\nnot\tvalidated`, true],
+    ["comma-separated columns", "Electrode,MNI152_x,MNI152_y,MNI152_z,Label", true],
+    ["a missing column", "Electrode\tMNI152_x\tMNI152_y\tMNI152_z", false],
+    ["a duplicate column", `${HEADER}\tLabel`, false],
+    ["an empty table", "\n", false],
+    ["a malformed quoted header", 'Electrode\t"MNI152_x', false],
+  ])("checks %s without validating data rows", (_case, text, expected) => {
+    expect(hasRaveCompatibleHeader(text)).toBe(expected);
   });
 });
 
