@@ -1,4 +1,4 @@
-import { EMBER_ARCHIVE, type ArchiveDandiset, type ArchiveTable } from "./archives";
+import { publicBlobUrl, type ArchiveDandiset, type ArchiveTable } from "./archives";
 import {
   isTableFileName,
   MAX_TABLE_BYTES,
@@ -75,11 +75,6 @@ function parseMeta(value: unknown): string {
   return meta.generatedAt;
 }
 
-function blobUrl(contentId: string): string {
-  const key = `blobs/${contentId.slice(0, 3)}/${contentId.slice(3, 6)}/${encodeURIComponent(contentId)}`;
-  return `${EMBER_ARCHIVE.origin}/${key}`;
-}
-
 function parseDandiset(id: string, value: unknown): { dandiset: ArchiveDandiset; tables: ArchiveTable[] } {
   if (!DANDISET_ID.test(id)) fail(`The RAVE compatibility index contains an invalid Dandiset ID: ${id}.`);
   const raw = object(value);
@@ -106,12 +101,12 @@ function parseDandiset(id: string, value: unknown): { dandiset: ArchiveDandiset;
     ) {
       fail(`The RAVE compatibility index contains an invalid table ${index + 1} for Dandiset ${id}.`);
     }
-    const downloadUrl = blobUrl(contentId);
+    const downloadUrl = publicBlobUrl(contentId);
     return { dandisetId: id, path, size, assetUrl: downloadUrl, downloadUrl, embargoed: false, contentId };
   });
 
   return {
-    dandiset: { id, version: "draft", manifestBytes: 0, embargoed: false, name: raw.name },
+    dandiset: { id, version: "draft", manifestBytes: 0, manifestEtag: null, embargoed: false, name: raw.name },
     tables,
   };
 }

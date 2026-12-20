@@ -4,7 +4,7 @@
 
 #### 🚀 Enhancement
 
-- Browse EMBER now uses shared and browser caches, hides datasets without compatible tables, and shows only RAVE-compatible public or owned embargoed CSV and TSV files ([#21](https://github.com/brain-bbqs/ember-rave-visualizer/pull/21))
+- Browse EMBER now caches unchanged Dandisets, stays responsive during background checks, and shows only RAVE-compatible public or owned embargoed CSV and TSV files ([#21](https://github.com/brain-bbqs/ember-rave-visualizer/pull/21))
 
 ## 0.2.2
 

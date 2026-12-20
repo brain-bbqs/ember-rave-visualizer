@@ -22,19 +22,27 @@ import { MAX_TABLE_BYTES } from "../../src/lib/electrodeTable";
 
 const BUCKET = EMBER_ARCHIVE.origin;
 
-function listingXml(keys: [string | null, string | number | null][], nextToken?: string): string {
+function listingXml(
+  keys: [key: string | null, size: string | number | null, etag?: string, lastModified?: string][],
+  nextToken?: string,
+): string {
   const contents = keys
     .map(
-      ([key, size]) =>
-        `<Contents>${key === null ? "" : `<Key>${key}</Key>`}${size === null ? "" : `<Size>${String(size)}</Size>`}</Contents>`,
+      ([key, size, etag, lastModified]) =>
+        `<Contents>${key === null ? "" : `<Key>${key}</Key>`}${size === null ? "" : `<Size>${String(size)}</Size>`}${etag === undefined ? "" : `<ETag>${etag}</ETag>`}${lastModified === undefined ? "" : `<LastModified>${lastModified}</LastModified>`}</Contents>`,
     )
     .join("");
   const next = nextToken ? `<NextContinuationToken>${nextToken}</NextContinuationToken>` : "";
   return `<ListBucketResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/">${next}${contents}</ListBucketResult>`;
 }
 
-function dandiset(id: string, manifestBytes = 0, version = "draft"): ArchiveDandiset {
-  return { id, version, manifestBytes, embargoed: false };
+function dandiset(
+  id: string,
+  manifestBytes = 0,
+  version = "draft",
+  manifestEtag: string | null = null,
+): ArchiveDandiset {
+  return { id, version, manifestBytes, manifestEtag, embargoed: false };
 }
 
 function table(path: string, size: number | null): ArchiveTable {
@@ -60,9 +68,9 @@ describe("public bucket discovery", () => {
       parseListing(
         listingXml(
           [
-            ["dandisets/000001/draft/assets.jsonld", 10],
+            ["dandisets/000001/draft/assets.jsonld", 10, '"manifest-etag"', "2026-12-20T00:00:00Z"],
             [null, 9],
-            ["missing-size", null],
+            ["missing-size", null, "", "2026-12-19T00:00:00Z"],
             ["bad-size", "nope"],
           ],
           "next",
@@ -70,9 +78,9 @@ describe("public bucket discovery", () => {
       ),
     ).toEqual({
       entries: [
-        { key: "dandisets/000001/draft/assets.jsonld", size: 10 },
-        { key: "missing-size", size: 0 },
-        { key: "bad-size", size: 0 },
+        { key: "dandisets/000001/draft/assets.jsonld", size: 10, etag: '"manifest-etag"' },
+        { key: "missing-size", size: 0, etag: "last-modified:2026-12-19T00:00:00Z" },
+        { key: "bad-size", size: 0, etag: null },
       ],
       nextToken: "next",
     });
@@ -92,8 +100,8 @@ describe("public bucket discovery", () => {
     ]);
     vi.stubGlobal("fetch", fetchMock);
     expect(await listManifestObjects()).toEqual([
-      { key: "dandisets/000001/draft/assets.jsonld", size: 1 },
-      { key: "dandisets/000002/draft/assets.jsonld", size: 2 },
+      { key: "dandisets/000001/draft/assets.jsonld", size: 1, etag: null },
+      { key: "dandisets/000002/draft/assets.jsonld", size: 2, etag: null },
     ]);
     expect(fetchMock.calls[1].url).toContain("continuation-token=tok");
   });
@@ -121,13 +129,13 @@ describe("dataset indexing", () => {
   it("indexes only asset manifests and prefers draft", () => {
     expect(
       indexDandisets([
-        { key: "dandisets/000002/draft/assets.jsonld", size: 20 },
-        { key: "dandisets/000001/0.1/assets.jsonld", size: 5 },
-        { key: "dandisets/000001/0.2/assets.jsonld", size: 7 },
-        { key: "dandisets/000002/draft/dandiset.jsonld", size: 3 },
-        { key: "other/000003/draft/assets.jsonld", size: 1 },
+        { key: "dandisets/000002/draft/assets.jsonld", size: 20, etag: '"draft"' },
+        { key: "dandisets/000001/0.1/assets.jsonld", size: 5, etag: '"old"' },
+        { key: "dandisets/000001/0.2/assets.jsonld", size: 7, etag: '"latest"' },
+        { key: "dandisets/000002/draft/dandiset.jsonld", size: 3, etag: '"metadata"' },
+        { key: "other/000003/draft/assets.jsonld", size: 1, etag: '"other"' },
       ]),
-    ).toEqual([dandiset("000001", 7, "0.2"), dandiset("000002", 20)]);
+    ).toEqual([dandiset("000001", 7, "0.2", '"latest"'), dandiset("000002", 20, "draft", '"draft"')]);
   });
 
   it("orders public and owned datasets together, with the owned entry winning", () => {

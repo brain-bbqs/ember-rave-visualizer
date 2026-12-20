@@ -138,7 +138,7 @@ export function createBrowsePane(els: BrowsePaneElements, host: BrowsePaneHost):
   let generation = 0;
   let builtSignedIn = false;
   let filterTimer: ReturnType<typeof setTimeout> | undefined;
-  const rowMeta = new Map<string, HTMLElement>();
+  const datasetRows = new Map<string, RowParts>();
   const tableRows = new Map<string, HTMLElement>();
 
   function say(message: string, error = false): void {
@@ -274,6 +274,7 @@ export function createBrowsePane(els: BrowsePaneElements, host: BrowsePaneHost):
     els.browseDandisetLink.hidden = true;
     els.browseTableHeading.textContent = "Tables";
     tablesEmpty("Choose a dataset to see the tables in it.");
+    datasetRows.clear();
     els.browseDandisets.replaceChildren();
 
     const fake = host.fakeListing();
@@ -328,23 +329,21 @@ export function createBrowsePane(els: BrowsePaneElements, host: BrowsePaneHost):
 
   function updateAfterScan(current: BrowseState, dandiset: ArchiveDandiset): void {
     if (current !== browse) return;
-    const meta = rowMeta.get(dandiset.id);
-    if (meta) meta.textContent = datasetMeta(current, dandiset);
     renderDandisets();
     if (current.selected === dandiset.id) renderSelectedTables(current);
   }
 
-  function queueScan(current: BrowseState, dandiset: ArchiveDandiset, table: ArchiveTable): void {
+  function queueScan(current: BrowseState, dandiset: ArchiveDandiset, table: ArchiveTable): Promise<boolean> {
     const progress = current.progress.get(dandiset.id) as DatasetProgress;
     const cached = table.contentId ? current.cachedCompatibility.get(table.contentId) : undefined;
     if (cached !== undefined) current.scanner.seed(table, cached);
     const known = current.scanner.result(table);
     if (known !== undefined) {
       if (known) addCompatible(current, table);
-      return;
+      return Promise.resolve(true);
     }
     progress.pending += 1;
-    const scan = current.scanner
+    return current.scanner
       .scan({
         table,
         read: (signal) => readTable(table, signal),
@@ -353,15 +352,16 @@ export function createBrowsePane(els: BrowsePaneElements, host: BrowsePaneHost):
       })
       .then((compatible) => {
         if (compatible) addCompatible(current, table);
+        return true;
       })
       .catch((error: unknown) => {
         if (!current.abort.signal.aborted) console.warn(`Could not scan ${table.path} for RAVE compatibility:`, error);
+        return false;
       })
       .finally(() => {
         progress.pending -= 1;
         updateAfterScan(current, dandiset);
       });
-    current.scans.push(scan);
   }
 
   function discoverDandiset(current: BrowseState, dandiset: ArchiveDandiset): Promise<void> {
@@ -370,15 +370,30 @@ export function createBrowsePane(els: BrowsePaneElements, host: BrowsePaneHost):
     const promise = (async () => {
       const progress = current.progress.get(dandiset.id) as DatasetProgress;
       try {
+        const cached = current.scanner.cachedDandiset(dandiset);
+        if (cached) {
+          dandiset.name ||= cached.name;
+          progress.discovered = true;
+          progress.candidates = cached.tables.length;
+          for (const table of cached.tables) addCompatible(current, table);
+          updateAfterScan(current, dandiset);
+          return;
+        }
         const tables = dandiset.embargoed
           ? await listEmbargoedTables(host.config(), dandiset.id, current.abort.signal)
           : await fetchDandisetTables(dandiset, current.abort.signal);
         progress.discovered = true;
         progress.candidates = tables.length;
-        for (const table of tables) queueScan(current, dandiset, table);
+        const checks = tables.map((table) => queueScan(current, dandiset, table));
         if (!dandiset.name && tables.length > 0 && !dandiset.embargoed) {
           dandiset.name = (await fetchDandisetName(dandiset, current.abort.signal)) ?? undefined;
         }
+        const cacheWrite = Promise.all(checks).then((completed) => {
+          if (!current.abort.signal.aborted && completed.every(Boolean)) {
+            current.scanner.rememberDandiset(dandiset, compatibleTables(current, dandiset.id));
+          }
+        });
+        current.scans.push(cacheWrite);
       } catch (error) {
         if (!current.abort.signal.aborted) {
           progress.discovered = true;
@@ -401,13 +416,13 @@ export function createBrowsePane(els: BrowsePaneElements, host: BrowsePaneHost):
     const progress = current.progress.get(dandiset.id);
     if (tables.length > 0) return tableCount(tables.length);
     if (!progress?.discovered || progress.pending > 0) return "checking…";
-    if (progress.error) return "unavailable";
-    return progress.candidates === 0 ? "no tables" : "no compatible tables";
+    return progress.error ? "unavailable" : "checking…";
   }
 
   interface RowParts {
     li: HTMLLIElement;
     button: HTMLButtonElement;
+    labelEl: HTMLElement;
     metaEl: HTMLElement;
   }
 
@@ -442,7 +457,7 @@ export function createBrowsePane(els: BrowsePaneElements, host: BrowsePaneHost):
     button.append(labelEl, metaEl);
     button.addEventListener("click", onClick);
     li.append(button);
-    return { li, button, metaEl };
+    return { li, button, labelEl, metaEl };
   }
 
   function emptyReason(current: BrowseState): string {
@@ -453,27 +468,45 @@ export function createBrowsePane(els: BrowsePaneElements, host: BrowsePaneHost):
   }
 
   function renderDandisets(): void {
-    rowMeta.clear();
     const current = browse;
     if (!current) return;
     const matches = visibleDatasets(current);
     if (!matches.length) {
+      datasetRows.clear();
       empty(els.browseDandisets, emptyReason(current));
       return;
     }
     const shown = matches.slice(0, BROWSE_ROW_LIMIT);
-    els.browseDandisets.replaceChildren();
+    const shownIds = new Set(shown.map((dandiset) => dandiset.id));
+    for (const [id, parts] of datasetRows) {
+      if (shownIds.has(id)) continue;
+      parts.li.remove();
+      datasetRows.delete(id);
+    }
+    for (const child of [...els.browseDandisets.children]) {
+      if (!child.querySelector(".browse-item")) child.remove();
+    }
+
+    let next = els.browseDandisets.firstElementChild;
     for (const dandiset of shown) {
-      const { li, button, metaEl } = row(
-        dandiset.id,
-        nameOf(dandiset),
-        datasetMeta(current, dandiset),
-        () => void selectDandiset(dandiset),
-        dandiset.embargoed ? "embargoed" : undefined,
-      );
+      let parts = datasetRows.get(dandiset.id);
+      if (!parts) {
+        parts = row(
+          dandiset.id,
+          nameOf(dandiset),
+          datasetMeta(current, dandiset),
+          () => void selectDandiset(dandiset),
+          dandiset.embargoed ? "embargoed" : undefined,
+        );
+        datasetRows.set(dandiset.id, parts);
+      }
+      const { li, button, labelEl, metaEl } = parts;
+      labelEl.textContent = nameOf(dandiset);
+      metaEl.textContent = datasetMeta(current, dandiset);
       if (dandiset.id === current.selected) button.setAttribute("aria-current", "true");
-      rowMeta.set(dandiset.id, metaEl);
-      els.browseDandisets.append(li);
+      else button.removeAttribute("aria-current");
+      if (li !== next) els.browseDandisets.insertBefore(li, next);
+      next = li.nextElementSibling;
     }
     if (matches.length > shown.length) {
       note(

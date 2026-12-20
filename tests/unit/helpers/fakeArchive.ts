@@ -31,6 +31,7 @@ export interface FakeDataset {
   id: string;
   name?: string;
   manifestBytes?: number;
+  manifestEtag?: string | null;
   tables?: FakeTable[];
 }
 
@@ -94,10 +95,11 @@ export function compatibilityResults(datasets: FakeDataset[], notPublic: string[
 
 function listingXml(datasets: FakeDataset[]): string {
   const contents = datasets
-    .map(
-      (dataset) =>
-        `<Contents><Key>dandisets/${dataset.id}/draft/assets.jsonld</Key><Size>${dataset.manifestBytes ?? 100}</Size></Contents>`,
-    )
+    .map((dataset) => {
+      const etag =
+        dataset.manifestEtag === null ? "" : `<ETag>"${dataset.manifestEtag ?? `etag-${dataset.id}`}"</ETag>`;
+      return `<Contents><Key>dandisets/${dataset.id}/draft/assets.jsonld</Key><Size>${dataset.manifestBytes ?? 100}</Size>${etag}</Contents>`;
+    })
     .join("");
   return `<ListBucketResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/">${contents}</ListBucketResult>`;
 }

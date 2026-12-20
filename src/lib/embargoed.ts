@@ -48,7 +48,14 @@ export async function listOwnedEmbargoedDandisets(cfg: ArchiveConfig, username: 
   const resp = await apiFetch<DandisetListResponse>(cfg, "/dandisets/?user=me&embargoed=true&page_size=1000");
   const candidates = (resp?.results ?? [])
     .filter((d) => d.embargo_status === "EMBARGOED")
-    .map((d) => ({ id: d.identifier, version: "draft", manifestBytes: 0, embargoed: true, name: listedTitle(d) }));
+    .map((d) => ({
+      id: d.identifier,
+      version: "draft",
+      manifestBytes: 0,
+      manifestEtag: null,
+      embargoed: true,
+      name: listedTitle(d),
+    }));
 
   const owned = await Promise.all(
     candidates.map((d) =>

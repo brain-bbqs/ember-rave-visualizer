@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { ArchiveTable } from "../../src/lib/archives";
+import { publicBlobUrl, type ArchiveDandiset, type ArchiveTable } from "../../src/lib/archives";
 import { MAX_TABLE_BYTES } from "../../src/lib/electrodeTable";
 import { createRaveCompatibilityScanner, RAVE_SCAN_CACHE_KEY } from "../../src/lib/raveCompatibilityScanner";
 
@@ -16,6 +16,10 @@ function table(contentId: string | null, assetUrl = `https://example.test/${cont
     embargoed: false,
     contentId,
   };
+}
+
+function dandiset(id = "000001", manifestEtag: string | null = '"manifest-etag"'): ArchiveDandiset {
+  return { id, version: "draft", manifestBytes: 100, manifestEtag, embargoed: false, name: "A dataset" };
 }
 
 function file(contents: string): File {
@@ -43,6 +47,37 @@ describe("RAVE compatibility scanning", () => {
     expect(second.result({ ...positive, path: "renamed.csv" })).toBe(true);
     expect(second.result({ ...negative, path: "also-renamed.csv" })).toBe(false);
     expect(JSON.parse(localStorage.getItem(RAVE_SCAN_CACHE_KEY) ?? "null")).toMatchObject({ validatorVersion: 1 });
+  });
+
+  it("persists compatible tables by Dandiset manifest ETag", () => {
+    const dataset = dandiset();
+    const candidate = table("compatible-content");
+    createRaveCompatibilityScanner().rememberDandiset(dataset, [candidate]);
+
+    const cached = createRaveCompatibilityScanner().cachedDandiset(dataset);
+    const downloadUrl = publicBlobUrl("compatible-content");
+    expect(cached).toEqual({
+      name: "A dataset",
+      tables: [
+        {
+          ...candidate,
+          assetUrl: downloadUrl,
+          downloadUrl,
+        },
+      ],
+    });
+    expect(createRaveCompatibilityScanner().cachedDandiset({ ...dataset, manifestEtag: '"changed"' })).toBeUndefined();
+    expect(createRaveCompatibilityScanner().cachedDandiset({ ...dataset, embargoed: true })).toBeUndefined();
+    expect(createRaveCompatibilityScanner().cachedDandiset({ ...dataset, manifestEtag: null })).toBeUndefined();
+  });
+
+  it("caches an unchanged Dandiset with no compatible tables", () => {
+    const dataset = dandiset();
+    createRaveCompatibilityScanner().rememberDandiset(dataset, []);
+    expect(createRaveCompatibilityScanner().cachedDandiset(dataset)).toEqual({
+      name: "A dataset",
+      tables: [],
+    });
   });
 
   it("does not persist a download failure", async () => {
@@ -93,6 +128,25 @@ describe("RAVE compatibility scanning", () => {
     );
     expect(createRaveCompatibilityScanner().result(table("ok-content"))).toBe(true);
     expect(createRaveCompatibilityScanner().result(table("bad-content"))).toBeUndefined();
+
+    localStorage.setItem(
+      RAVE_SCAN_CACHE_KEY,
+      JSON.stringify({
+        validatorVersion: 1,
+        results: [],
+        dandisets: [
+          ["bad-id", { etag: '"etag"', name: null, tables: [] }],
+          ["000001", { etag: '"etag"', tables: [] }],
+          ["000002", { etag: '"etag"', name: null, tables: [["notes.txt", 1, "content-id"]] }],
+          ["000003", { etag: '"etag"', name: null, tables: [["electrodes.tsv", 1, "content-id"]] }],
+          ["000004", null],
+          ["000005", { etag: '"etag"', name: null, tables: [["too-short"]] }],
+        ],
+      }),
+    );
+    expect(createRaveCompatibilityScanner().cachedDandiset(dandiset("000001", '"etag"'))).toBeUndefined();
+    expect(createRaveCompatibilityScanner().cachedDandiset(dandiset("000002", '"etag"'))).toBeUndefined();
+    expect(createRaveCompatibilityScanner().cachedDandiset(dandiset("000003", '"etag"'))?.tables).toHaveLength(1);
   });
 
   it("bounds persisted results and survives unavailable storage", async () => {
@@ -115,6 +169,27 @@ describe("RAVE compatibility scanning", () => {
     } finally {
       Object.defineProperty(globalThis, "localStorage", descriptor);
     }
+  });
+
+  it("bounds Dandiset results and refuses entries that cannot be safely reconstructed", () => {
+    const scanner = createRaveCompatibilityScanner({ maxCachedDandisets: 1 });
+    scanner.rememberDandiset(dandiset("000001"), [{ ...table("first-content"), dandisetId: "000001" }]);
+    scanner.rememberDandiset(dandiset("000002"), [{ ...table("second-content"), dandisetId: "000002" }]);
+    const recreated = createRaveCompatibilityScanner();
+    expect(recreated.cachedDandiset(dandiset("000001"))).toBeUndefined();
+    expect(recreated.cachedDandiset(dandiset("000002"))?.tables).toHaveLength(1);
+
+    const invalid = createRaveCompatibilityScanner();
+    invalid.rememberDandiset(dandiset("000003"), [{ ...table(null), dandisetId: "000003" }]);
+    invalid.rememberDandiset(dandiset("000003"), [
+      { ...table("invalid-path"), dandisetId: "000003", path: "notes.txt" },
+    ]);
+    invalid.rememberDandiset({ ...dandiset("000004"), embargoed: true }, []);
+    invalid.rememberDandiset(dandiset("invalid"), []);
+    invalid.rememberDandiset(dandiset("000005", null), []);
+    invalid.rememberDandiset(dandiset("000006", "x".repeat(513)), []);
+    expect(createRaveCompatibilityScanner().cachedDandiset(dandiset("000003"))).toBeUndefined();
+    expect(createRaveCompatibilityScanner().cachedDandiset(dandiset("invalid"))).toBeUndefined();
   });
 
   it("reports a fallback FileReader failure", async () => {
@@ -243,6 +318,8 @@ describe("the bounded priority queue", () => {
 
   it("validates concurrency and refuses an already aborted request", async () => {
     expect(() => createRaveCompatibilityScanner({ concurrency: 0 })).toThrow(/positive integer/);
+    expect(() => createRaveCompatibilityScanner({ maxCachedResults: 0 })).toThrow(/cache limits/);
+    expect(() => createRaveCompatibilityScanner({ maxCachedDandisets: -1 })).toThrow(/cache limits/);
     const controller = new AbortController();
     controller.abort();
     await expect(

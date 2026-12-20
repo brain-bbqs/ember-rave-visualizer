@@ -69,8 +69,8 @@ describe("listOwnedEmbargoedDandisets", () => {
     ]);
     vi.stubGlobal("fetch", fetchMock);
     expect(await listOwnedEmbargoedDandisets(cfg, "ada")).toEqual([
-      { id: "000004", version: "draft", manifestBytes: 0, embargoed: true, name: "Four" },
-      { id: "000009", version: "draft", manifestBytes: 0, embargoed: true, name: "Nine" },
+      { id: "000004", version: "draft", manifestBytes: 0, manifestEtag: null, embargoed: true, name: "Four" },
+      { id: "000009", version: "draft", manifestBytes: 0, manifestEtag: null, embargoed: true, name: "Nine" },
     ]);
     for (const call of fetchMock.calls) expect(authOf(call.init)).toBe("Bearer tok");
   });

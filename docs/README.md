@@ -36,7 +36,8 @@ The app sends the archive back to wherever it is served from (`origin + pathname
 - `https://brain-bbqs.github.io/ember-rave-visualizer/pr-preview/pr-N/` for a pull request's preview, as needed;
 - `http://localhost:5173/` for `npm run dev`.
 
-Public archive discovery reuses the cache's positive and negative compatibility results, then scans only newly discovered files.
+Public archive discovery reuses the shared positive and negative compatibility results, then scans only newly discovered files.
+After a complete scan, the browser stores each public Dandiset's compatible tables against its manifest ETag and skips unchanged manifests on later visits.
 Signing in adds locally checked files from the embargoed datasets the visitor owns.
 The token lifecycle is in `SECURITY.md`.
 

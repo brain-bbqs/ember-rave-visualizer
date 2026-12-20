@@ -6,7 +6,7 @@ import { MAX_TABLE_BYTES } from "../../src/lib/electrodeTable";
 import { RAVE_COMPATIBILITY_INDEX_URL, RAVE_COMPATIBILITY_RESULTS_URL } from "../../src/lib/raveCompatibilityIndex";
 import { fakeArchiveBrowse } from "../../src/lib/testInjection";
 import { createBrowsePane, type BrowsePaneElements, type BrowsePaneHost } from "../../src/ui/browsePane";
-import { API, archiveRoutes, compatibilityIndex, type FakeDataset } from "./helpers/fakeArchive";
+import { API, archiveRoutes, compatibilityIndex, indexedBlobUrl, type FakeDataset } from "./helpers/fakeArchive";
 
 function elements(): BrowsePaneElements {
   const els: BrowsePaneElements = {
@@ -174,6 +174,103 @@ describe("the public compatibility index and local fallback", () => {
       expect(rows(els.browseDandisets)).toEqual(["No public EMBER dataset currently holds a RAVE-compatible table."]),
     );
     expect(fetchMock.callsTo("/blobs/")).toEqual([]);
+  });
+
+  it("skips an unchanged Dandiset manifest after caching its compatible tables", async () => {
+    const datasets: FakeDataset[] = [{ id: "000005", name: "Cached", tables: [["electrodes.tsv", 100]] }];
+    const fetchMock = routeFetch(archiveRoutes(datasets));
+    vi.stubGlobal("fetch", fetchMock);
+    const els = elements();
+    const pane = createBrowsePane(els, host());
+
+    await pane.refresh();
+    await vi.waitFor(() => expect(els.browseStatus.textContent).toContain("1 public EMBER dataset"));
+    expect(fetchMock.callsTo("/dandisets/000005/draft/assets.jsonld")).toHaveLength(1);
+
+    await pane.refresh();
+    await vi.waitFor(() => expect(els.browseStatus.textContent).toContain("1 public EMBER dataset"));
+    expect(fetchMock.callsTo("/dandisets/000005/draft/assets.jsonld")).toHaveLength(1);
+    expect(rows(els.browseDandisets)).toEqual(["000005Cached1 table"]);
+  });
+
+  it("rechecks a changed manifest while reusing cached content assessments", async () => {
+    const datasets: FakeDataset[] = [
+      {
+        id: "000005",
+        name: "Changed",
+        manifestEtag: "first",
+        tables: [["electrodes.tsv", 100, { indexed: false }]],
+      },
+    ];
+    const fetchMock = routeFetch(archiveRoutes(datasets));
+    vi.stubGlobal("fetch", fetchMock);
+    const els = elements();
+    const pane = createBrowsePane(els, host());
+
+    await pane.refresh();
+    await vi.waitFor(() => expect(els.browseStatus.textContent).toContain("1 public EMBER dataset"));
+    expect(fetchMock.callsTo("/blobs/")).toHaveLength(1);
+
+    datasets[0].manifestEtag = "second";
+    await pane.refresh();
+    await vi.waitFor(() => expect(els.browseStatus.textContent).toContain("1 public EMBER dataset"));
+    expect(fetchMock.callsTo("/dandisets/000005/draft/assets.jsonld")).toHaveLength(2);
+    expect(fetchMock.callsTo("/blobs/")).toHaveLength(1);
+  });
+
+  it("does not cache a partial Dandiset result after a table download fails", async () => {
+    const datasets: FakeDataset[] = [
+      { id: "000005", name: "Retry", tables: [["electrodes.tsv", 100, { indexed: false }]] },
+    ];
+    const blobUrl = indexedBlobUrl("000005", 0);
+    const routes = archiveRoutes(datasets);
+    const fetchMock = routeFetch([
+      { match: blobUrl, respond: () => textResponse("down", 500) },
+      ...routes.filter((route) => route.match !== blobUrl),
+    ]);
+    vi.stubGlobal("fetch", fetchMock);
+    const els = elements();
+    const pane = createBrowsePane(els, host());
+
+    await pane.refresh();
+    await vi.waitFor(() => expect(els.browseStatus.textContent).toContain("0 public EMBER datasets"));
+    await pane.refresh();
+    await vi.waitFor(() => expect(els.browseStatus.textContent).toContain("0 public EMBER datasets"));
+    expect(fetchMock.callsTo("/dandisets/000005/draft/assets.jsonld")).toHaveLength(2);
+    expect(fetchMock.callsTo(blobUrl)).toHaveLength(2);
+  });
+
+  it("keeps a confirmed dataset clickable while another dataset finishes checking", async () => {
+    let release = (): void => undefined;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    const datasets: FakeDataset[] = [
+      { id: "000001", name: "Confirmed", tables: [["confirmed.tsv", 10]] },
+      { id: "000002", name: "Checking", tables: [["checking.tsv", 10, { indexed: false }]] },
+    ];
+    const heldUrl = indexedBlobUrl("000002", 0);
+    const routes = archiveRoutes(datasets);
+    const fetchMock = routeFetch([
+      {
+        match: heldUrl,
+        respond: async () => {
+          await held;
+          return new Response("Electrode\tMNI152_x\tMNI152_y\tMNI152_z\tLabel");
+        },
+      },
+      ...routes.filter((route) => route.match !== heldUrl),
+    ]);
+    vi.stubGlobal("fetch", fetchMock);
+    const els = elements();
+    await createBrowsePane(els, host()).refresh();
+    await vi.waitFor(() => expect(fetchMock.callsTo(heldUrl)).toHaveLength(1));
+    const confirmedButton = rowButton(els.browseDandisets, "Confirmed");
+
+    release();
+    await vi.waitFor(() => expect(els.browseDandisets.textContent).toContain("Checking"));
+    expect(rowButton(els.browseDandisets, "Confirmed")).toBe(confirmedButton);
+    expect(confirmedButton.isConnected).toBe(true);
+    confirmedButton.click();
+    expect(rows(els.browseTables)).toEqual(["confirmed.tsv10 B"]);
   });
 
   it("scans public files locally when the complete cached results cannot be downloaded", async () => {

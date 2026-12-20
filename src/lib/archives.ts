@@ -23,6 +23,7 @@ const MAX_LIST_PAGES = 200;
 export interface BucketEntry {
   key: string;
   size: number;
+  etag: string | null;
 }
 
 interface ListingPage {
@@ -43,7 +44,13 @@ export function parseListing(xml: string): ListingPage {
   for (const contents of Array.from(doc.getElementsByTagName("Contents"))) {
     const key = tagText(contents, "Key");
     if (!key) continue;
-    entries.push({ key, size: Number(tagText(contents, "Size") ?? 0) || 0 });
+    const etag = tagText(contents, "ETag");
+    const lastModified = tagText(contents, "LastModified");
+    entries.push({
+      key,
+      size: Number(tagText(contents, "Size") ?? 0) || 0,
+      etag: etag || (lastModified ? `last-modified:${lastModified}` : null),
+    });
   }
   return { entries, nextToken: tagText(doc, "NextContinuationToken") };
 }
@@ -73,6 +80,8 @@ export interface ArchiveDandiset {
   version: string;
   /** Retained for the shared fake/private shape; indexed public datasets set this to zero. */
   manifestBytes: number;
+  /** Version marker for the public assets manifest; null when the archive does not expose one. */
+  manifestEtag: string | null;
   embargoed: boolean;
   name?: string;
 }
@@ -83,18 +92,27 @@ export function pickManifestVersion(versions: readonly string[]): string | null 
 }
 
 export function indexDandisets(entries: readonly BucketEntry[]): ArchiveDandiset[] {
-  const byId = new Map<string, Map<string, number>>();
-  for (const { key, size } of entries) {
+  const byId = new Map<string, Map<string, { size: number; etag: string | null }>>();
+  for (const { key, size, etag } of entries) {
     const parts = key.split("/");
     if (parts.length !== 4 || parts[0] !== "dandisets" || parts[3] !== ASSETS_MANIFEST) continue;
-    const versions = byId.get(parts[1]) ?? new Map<string, number>();
-    versions.set(parts[2], size);
+    const versions = byId.get(parts[1]) ?? new Map<string, { size: number; etag: string | null }>();
+    versions.set(parts[2], { size, etag });
     byId.set(parts[1], versions);
   }
   const datasets: ArchiveDandiset[] = [];
   for (const [id, versions] of byId) {
     const version = pickManifestVersion([...versions.keys()]);
-    if (version) datasets.push({ id, version, manifestBytes: versions.get(version) ?? 0, embargoed: false });
+    const manifest = version ? versions.get(version) : undefined;
+    if (version && manifest) {
+      datasets.push({
+        id,
+        version,
+        manifestBytes: manifest.size,
+        manifestEtag: manifest.etag,
+        embargoed: false,
+      });
+    }
   }
   return datasets.sort((a, b) => a.id.localeCompare(b.id));
 }
@@ -166,6 +184,11 @@ export function contentIdFromBlobUrl(url: string): string | null {
   } catch {
     return null;
   }
+}
+
+export function publicBlobUrl(contentId: string): string {
+  const key = `blobs/${contentId.slice(0, 3)}/${contentId.slice(3, 6)}/${encodeURIComponent(contentId)}`;
+  return `${EMBER_ARCHIVE.origin}/${key}`;
 }
 
 export function selectTableAssets(dandisetId: string, manifest: unknown): ArchiveTable[] {
