@@ -73,7 +73,8 @@ test.describe("EMBER RAVE Visualizer", () => {
     await page.route(rawUrl, async (route) => {
       await route.fulfill({ status: 200, contentType: "text/csv", body: VALID_CSV });
     });
-    await page.goto("/?test&fake_viewer&source_url");
+    await page.goto("/?test&fake_viewer");
+    await page.locator("#source-url-btn").click();
     await expect(page.locator("#url-source-pane")).toBeVisible();
     await page
       .locator("#url-input")

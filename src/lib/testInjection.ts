@@ -5,10 +5,7 @@ export interface TestInjection {
   mockTable: boolean;
   /** Swaps the WebGL engine for a labelled placeholder, for deterministic snapshots and CI. */
   fakeViewer: boolean;
-  sourceUrl: boolean;
-  /** Opens the Browse EMBER pane. Implied by `remoteListing`. */
-  sourceEmber: boolean;
-  /** Fakes the browse pane's whole listing with this many tables, bypassing the bucket and the API.
+  /** Opens the Browse EMBER pane on a fake listing of this many tables, bypassing the bucket and the API.
    * Null when `remote_listing` was not given. */
   remoteListing: number | null;
   /** Renders the header as a fake account would, with no token and no call to the archive. */
@@ -35,8 +32,6 @@ export function readTestInjection(search: string): TestInjection | null {
   return {
     mockTable,
     fakeViewer: params.has("fake_viewer"),
-    sourceUrl: params.has("source_url"),
-    sourceEmber: params.has("source_ember") || remoteListing !== null,
     remoteListing,
     signedIn: !signedOut && params.has("signed_in"),
     signedOut,

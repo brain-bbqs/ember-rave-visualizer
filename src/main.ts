@@ -319,6 +319,5 @@ els.clearElectrodesBtn.addEventListener("click", () => {
   renderLoadState(els.loadStatus, els.clearElectrodesBtn, { kind: "idle" });
 });
 
-if (injection?.sourceEmber) sourcePicker.select("ember");
-if (injection?.sourceUrl) sourcePicker.select("url");
+if (injection?.remoteListing != null) sourcePicker.select("ember");
 if (injection?.mockTable) loadLocalFile(synthesizeMockTable());

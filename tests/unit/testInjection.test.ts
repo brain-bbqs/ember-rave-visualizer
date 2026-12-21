@@ -11,8 +11,6 @@ import {
 const OFF: TestInjection = {
   mockTable: false,
   fakeViewer: false,
-  sourceUrl: false,
-  sourceEmber: false,
   remoteListing: null,
   signedIn: false,
   signedOut: false,
@@ -21,16 +19,15 @@ const OFF: TestInjection = {
 describe("readTestInjection", () => {
   it("is null unless the explicit test gate is present", () => {
     expect(readTestInjection("")).toBeNull();
-    expect(readTestInjection("?mock_table&fake_viewer&source_url&signed_in")).toBeNull();
+    expect(readTestInjection("?mock_table&fake_viewer&signed_in")).toBeNull();
   });
 
   it("keeps a bare test gate as a no-op", () => {
     expect(readTestInjection("?test")).toEqual(OFF);
   });
 
-  it("reads deterministic viewer and source flags", () => {
-    expect(readTestInjection("?test&fake_viewer&source_url")).toEqual({ ...OFF, fakeViewer: true, sourceUrl: true });
-    expect(readTestInjection("?test&source_ember")).toEqual({ ...OFF, sourceEmber: true });
+  it("reads the fake viewer flag", () => {
+    expect(readTestInjection("?test&fake_viewer")).toEqual({ ...OFF, fakeViewer: true });
   });
 
   it("loads the mock table into the real viewer unless the fake viewer is asked for", () => {
@@ -45,8 +42,8 @@ describe("readTestInjection", () => {
     ["remote_listing=many", 6],
     ["remote_listing=-2", 6],
     ["remote_listing=5000", 200],
-  ])("reads %s as a fake listing of %d tables, opening the EMBER pane", (param, count) => {
-    expect(readTestInjection(`?test&${param}`)).toEqual({ ...OFF, remoteListing: count, sourceEmber: true });
+  ])("reads %s as a fake listing of %d tables", (param, count) => {
+    expect(readTestInjection(`?test&${param}`)).toEqual({ ...OFF, remoteListing: count });
   });
 
   it("fakes a sign-in, unless asked to look signed out", () => {
