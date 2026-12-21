@@ -6,6 +6,28 @@ import { dropFile } from "./helpers/drop";
 const VALID_TSV = "Electrode\tMNI152_x\tMNI152_y\tMNI152_z\tLabel\n1\t-8.2\t4.2\t30.1\tA1";
 const VALID_CSV = "Electrode,MNI152_x,MNI152_y,MNI152_z,Label\n1,-8.2,4.2,30.1,A1";
 
+// The shared shell's header as it lays out its own 3rem logo, restated from @brain-bbqs/ui's
+// shell.css so a test can put it back and see that the app's larger drawing moved nothing.
+const SHELL_HEADER = `
+  .site-header { position: static !important; }
+  .header-logo {
+    position: static !important;
+    width: auto !important;
+    max-width: none !important;
+    height: 3rem !important;
+    max-height: none !important;
+    transform: none !important;
+  }
+  @media (min-width: 601px) {
+    .site-header { grid-template-columns: 1fr auto 1fr !important; }
+    .header-logo, .site-header > h1, .header-actions { grid-area: auto !important; }
+  }
+  @media (max-width: 600px) {
+    .site-header { grid-template-columns: auto 1fr !important; }
+    .header-logo { grid-area: 1 / 1 !important; }
+  }
+`;
+
 test.describe("EMBER RAVE Visualizer", () => {
   test("renders the BBQS shell, source picker, viewer, and credits", async ({ page }) => {
     await page.setViewportSize({ width: 2048, height: 1100 });
@@ -89,8 +111,7 @@ test.describe("EMBER RAVE Visualizer", () => {
       });
 
     const drawn = await measure();
-    // The shell's own logo: what the header is laid out around when nothing is drawn larger.
-    await page.addStyleTag({ content: ".header-logo { height: 3rem !important; margin: 0 !important; }" });
+    await page.addStyleTag({ content: SHELL_HEADER });
     const shell = await measure();
 
     const [left, top, right, bottom] = drawn.logo;

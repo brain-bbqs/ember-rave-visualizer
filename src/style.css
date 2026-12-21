@@ -14,42 +14,70 @@
 }
 
 /* The RAVE.wiki mark carries its own wordmark, which the shell's 3rem leaves too small to read, so
-   it is drawn larger than its place in the header grid. The negative margins give back exactly
-   what the larger drawing adds: the grid still sees a 3rem logo, and the title, the description
-   and the header actions stay where the shell puts them. The sizes below are what fits without
-   touching any of those.
-
-   On a phone the title sits under the logo and the header actions beside it, so it grows from the
-   middle of its row, as far as the room beside the actions allows. */
-.header-logo {
-  --logo-height: clamp(3rem, calc(80vw - 15rem), 4.5rem);
-  --logo-shift: 0rem;
-  --logo-overhang: calc(var(--logo-height) - 3rem);
-  height: var(--logo-height);
-  margin-top: calc(var(--logo-shift) - var(--logo-overhang) / 2);
-  margin-bottom: calc(0rem - var(--logo-shift) - var(--logo-overhang) / 2);
-  /* 256 / 206, the artwork's width for each unit of height. */
-  margin-right: calc(var(--logo-overhang) * -1.2427);
+   it is drawn larger than its place in the header. The logo is positioned inside its grid cell
+   rather than laid out in it, so the grid never sees it grow: the cell keeps the width of the
+   shell's own 3rem logo as its minimum, and the title, the description and the header actions stay
+   where the shell puts them. The cell also measures the room there is, whatever the system font
+   makes of the text beside it, and the logo fills that room up to its height for the layout. */
+.site-header {
+  position: relative;
+  /* 256 by 206 is the artwork. */
+  --shell-logo-width: calc(3rem * 256 / 206);
 }
 
-/* Once the header is three columns the description runs close under the whole title row, so the
-   logo lifts just enough to clear it. In the first few pixels of that layout the title starts
-   almost at the logo's edge, so the size still follows the width there. */
+.header-logo {
+  /* The description runs close under the whole title row, so the logo lifts just enough to clear
+     it. */
+  --logo-height: 4.5rem;
+  --logo-shift: -0.375rem;
+  position: absolute;
+  /* Both end lines are named: left to `auto`, a positioned item's cell runs to the grid's edge. */
+  grid-area: 1 / 1 / 2 / 2;
+  top: 50%;
+  left: 0;
+  width: auto;
+  max-width: 100%;
+  height: auto;
+  max-height: var(--logo-height);
+  transform: translateY(calc(-50% + var(--logo-shift)));
+}
+
+/* The shell's own columns, with the logo's minimum written in now that the logo is not in the
+   grid's flow to claim it, and the title and the actions named to the columns they flowed into. */
 @media (min-width: 601px) {
-  .header-logo {
-    --logo-height: clamp(3rem, calc(80vw - 26rem), 4.5rem);
-    --logo-shift: -0.375rem;
+  .site-header {
+    grid-template-columns: minmax(var(--shell-logo-width), 1fr) auto 1fr;
+  }
+
+  .site-header > h1 {
+    grid-column: 2;
+  }
+
+  .header-actions {
+    grid-column: 3;
   }
 }
 
-/* With room beside the centred description, the logo is centred on the title and description
-   together (half the description's 0.75rem margin and 1.5rem line below the row's own middle), and
-   grows to twice the shell's size as the description's left edge moves away. The 18rem allows for a
-   description up to 42rem wide, a tenth more than it measures. */
-@media (min-width: 896px) {
+/* From here the centred description leaves room beside it under any common system font, so the
+   logo is twice the shell's size and centred on the title and description together: half the
+   description's 0.75rem margin and 1.5rem line below the row's own middle. */
+@media (min-width: 1024px) {
   .header-logo {
-    --logo-height: clamp(4.5rem, calc(40.2vw - 18rem), 6rem);
+    --logo-height: 6rem;
     --logo-shift: 1.125rem;
+  }
+}
+
+/* On a phone the shell's `auto 1fr` is turned round: the header actions take the width they need,
+   exactly as before, and the logo's cell takes the rest. The title sits under the logo with a
+   wider gap than the description had, so the logo stays on the middle of its row. */
+@media (max-width: 600px) {
+  .site-header {
+    grid-template-columns: minmax(var(--shell-logo-width), 1fr) auto;
+  }
+
+  .header-logo {
+    --logo-shift: 0rem;
   }
 }
 
