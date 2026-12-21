@@ -13,6 +13,11 @@
   --page-max-width: 1400px;
 }
 
+/* The RAVE.wiki mark carries its own wordmark, which the shell's 3rem leaves too small to read. */
+.header-logo {
+  height: 3.9rem;
+}
+
 /* This viewer uses a substantially wider content column than the shared shell's default app.
    Keep the fixed footer rails and watermark only when the viewport leaves enough room beside that
    column; otherwise put the footer in normal flow and rely on the header's app mark. */
