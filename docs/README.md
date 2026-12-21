@@ -2,19 +2,20 @@
 
 ## Live test injections
 
-| URL                                            | What it should look like                                                            | Try it                                                                                                  |
-| ---------------------------------------------- | ----------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
-| `?test&fake_viewer`                            | The default local-file picker above a labelled deterministic viewer                 | [Open](https://brain-bbqs.github.io/ember-rave-visualizer/?test&fake_viewer)                            |
-| `?test&fake_viewer&source_url`                 | The remote-URL source pane                                                          | [Open](https://brain-bbqs.github.io/ember-rave-visualizer/?test&fake_viewer&source_url)                 |
-| `?test&mock_table`                             | A fixed, valid two-electrode table shown as loaded                                  | [Open](https://brain-bbqs.github.io/ember-rave-visualizer/?test&mock_table)                             |
-| `?test&fake_viewer&source_ember`               | Browse EMBER, using its shared and local compatibility caches                       | [Open](https://brain-bbqs.github.io/ember-rave-visualizer/?test&fake_viewer&source_ember)               |
-| `?test&fake_viewer&remote_listing=7`           | Browse EMBER on a fake listing of 7 tables in 3 datasets (6 when no count is given) | [Open](https://brain-bbqs.github.io/ember-rave-visualizer/?test&fake_viewer&remote_listing=7)           |
-| `?test&fake_viewer&signed_in&remote_listing=7` | The same, under a fake account, with the last dataset marked embargoed              | [Open](https://brain-bbqs.github.io/ember-rave-visualizer/?test&fake_viewer&signed_in&remote_listing=7) |
-| `?test&fake_viewer&signed_out`                 | Every surface signed out, even over a real stored sign-in                           | [Open](https://brain-bbqs.github.io/ember-rave-visualizer/?test&fake_viewer&signed_out)                 |
+| URL                                | What it should look like                                                                               | Try it                                                                                      |
+| ---------------------------------- | ------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------- |
+| `?test&mock_table`                 | The real RAVE viewer with a fixed, valid eight-electrode table loaded (two shafts, one per hemisphere) | [Open](https://brain-bbqs.github.io/ember-rave-visualizer/?test&mock_table)                 |
+| `?test&source_url`                 | The remote-URL source pane                                                                             | [Open](https://brain-bbqs.github.io/ember-rave-visualizer/?test&source_url)                 |
+| `?test&source_ember`               | Browse EMBER, using its shared and local compatibility caches                                          | [Open](https://brain-bbqs.github.io/ember-rave-visualizer/?test&source_ember)               |
+| `?test&remote_listing=7`           | Browse EMBER on a fake listing of 7 tables in 3 datasets (6 when no count is given)                    | [Open](https://brain-bbqs.github.io/ember-rave-visualizer/?test&remote_listing=7)           |
+| `?test&signed_in&remote_listing=7` | The same, under a fake account, with the last dataset marked embargoed                                 | [Open](https://brain-bbqs.github.io/ember-rave-visualizer/?test&signed_in&remote_listing=7) |
+| `?test&signed_out`                 | Every surface signed out, even over a real stored sign-in                                              | [Open](https://brain-bbqs.github.io/ember-rave-visualizer/?test&signed_out)                 |
+| `?test&fake_viewer`                | The same page with a labelled placeholder in place of the WebGL viewer; combines with any of the above | [Open](https://brain-bbqs.github.io/ember-rave-visualizer/?test&fake_viewer)                |
 
 `?test` alone is a no-op.
 
-The fake viewer replaces only the large WebGL engine at its adapter boundary, so UI tests stay deterministic while real file validation and rendering state remain unchanged.
+Every injection renders the real RAVE viewer unless `fake_viewer` is added.
+The fake viewer replaces only the large WebGL engine at its adapter boundary, so the Chromatic snapshots and most Playwright specs add it to stay deterministic, while real file validation and load state remain unchanged.
 The mock file is named `test-injection-mock-electrodes.tsv` and travels through the same validation and load-state code as a real file.
 The fake listing's tables live under `test-injection.invalid`, so picking one ends in the ordinary download refusal; an embargoed one asks for a real sign-in instead.
 `signed_in` fills the header with a fake account (`test-user`, "Live Smoketest") and holds no token, so it never calls the archive; `signed_out` wins when both are given.

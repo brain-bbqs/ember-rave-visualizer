@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.1
+
+#### 🏠 Internal
+
+- Production smoke checks now render the real 3D viewer with fixed electrode positions instead of a placeholder ([#PR](https://github.com/brain-bbqs/ember-rave-visualizer/pull/PR))
+
 ## 0.3.0
 
 #### 🚀 Enhancement

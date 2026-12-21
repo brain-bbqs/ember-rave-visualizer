@@ -16,7 +16,7 @@ forEachViewport(test, "Main page - remote URL picker", async ({ page }) => {
 });
 
 forEachViewport(test, "Main page - electrode table loaded", async ({ page }) => {
-  await page.goto("/?test&mock_table");
+  await page.goto("/?test&fake_viewer&mock_table");
   await expect(page.locator("#load-status")).toContainText("test-injection-mock-electrodes.tsv loaded");
   await expect(page.locator("#viewer-test-placeholder")).toBeVisible();
   await expectNoHorizontalOverflow(page);

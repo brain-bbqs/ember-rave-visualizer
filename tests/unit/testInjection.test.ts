@@ -33,8 +33,9 @@ describe("readTestInjection", () => {
     expect(readTestInjection("?test&source_ember")).toEqual({ ...OFF, sourceEmber: true });
   });
 
-  it("automatically pairs the mock table with the fake viewer", () => {
-    expect(readTestInjection("?mock_table&test")).toEqual({ ...OFF, mockTable: true, fakeViewer: true });
+  it("loads the mock table into the real viewer unless the fake viewer is asked for", () => {
+    expect(readTestInjection("?mock_table&test")).toEqual({ ...OFF, mockTable: true });
+    expect(readTestInjection("?test&fake_viewer&mock_table")).toEqual({ ...OFF, mockTable: true, fakeViewer: true });
   });
 
   it.each([

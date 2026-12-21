@@ -42,7 +42,7 @@ test.describe("EMBER RAVE Visualizer", () => {
   });
 
   forEachViewport(test, "keeps Reset on one line in the load card's top-right corner", async ({ page }) => {
-    await page.goto("/?test&mock_table");
+    await page.goto("/?test&fake_viewer&mock_table");
     const reset = page.locator("#clear-electrodes-btn");
     await expect(reset).toHaveText("Reset");
     const row = await page.locator("#load-card .card-toprow").boundingBox();
@@ -83,8 +83,8 @@ test.describe("EMBER RAVE Visualizer", () => {
     await expect(page.locator("#load-status")).toContainText("raw.githubusercontent.com");
   });
 
-  test("lands on a deterministic loaded state from ?test&mock_table", async ({ page }) => {
-    await page.goto("/?test&mock_table");
+  test("lands on a deterministic loaded state from ?test&fake_viewer&mock_table", async ({ page }) => {
+    await page.goto("/?test&fake_viewer&mock_table");
     await expect(page.locator("#load-status")).toContainText("test-injection-mock-electrodes.tsv loaded");
     await expect(page.locator("#viewer-test-placeholder")).toBeVisible();
   });
