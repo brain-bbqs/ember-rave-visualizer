@@ -85,40 +85,35 @@ if electrodes:
 shared = root / f"space-{SPACE}_electrodes.json"
 if shared.exists():
     dump(shared, {**load(shared), "SpatialReference": SPACE})
-dump(
-    root / "sessions.json",
-    {
-        "Description": "Each participant has a single mock session holding one RAVE electrode table; "
-        "see README.md for its upstream source.",
-        "session_id": {"Description": "Mock session identifier."},
-    },
-)
-for path in coordsystems + electrodes + sorted(root.glob("sub-*/sub-*_sessions.json")):
+for path in coordsystems + electrodes:
     path.unlink()
 
-readme = root / "README.md"
-text = readme.read_text()
-text = text.replace("# RAVE Visualizer demo derivatives", "# RAVE Visualizer Demos")
-text = text.replace("This standalone BIDS derivative dataset", "This root-level BIDS derivative dataset")
-text = text.replace(
-    "Each source CSV is represented as a separate mock participant with one mock session:",
-    "Each electrode table was converted from an upstream RAVE CSV (pinned to a fixed commit of the RAVE "
-    "website repository) to a BIDS `_electrodes.tsv`, one mock participant with one mock session per source:",
+# One session per participant: BIDS leaves the session level out then.
+for path in sorted(root.glob("sub-*/ses-*/*/*")):
+    subject, session, datatype = path.parts[-4:-1]
+    target = root / subject / datatype / path.name.replace(f"_{session}_", "_")
+    target.parent.mkdir(exist_ok=True)
+    path.rename(target)
+for path in sorted(root.glob("sub-*/ses-*"), reverse=True):
+    shutil.rmtree(path)
+for path in [root / "sessions.json", *root.glob("sub-*/sub-*_sessions.*")]:
+    path.unlink(missing_ok=True)
+
+rows = "\n".join(
+    f"| `{subject}` | `{subject}_space-{SPACE}_electrodes.tsv` | [`{path.rsplit('/', 1)[1]}`]({repo}/blob/{sha}/{path}) |"
+    for subject, path in sources.items()
 )
-text = text.replace(
-    "| Participant | Session | Source file |\n| --- | --- | --- |",
-    "| Participant | Session | Electrodes file (this dataset) | Upstream RAVE source |\n| --- | --- | --- | --- |",
-)
-for subject, path in sources.items():
-    name = path.rsplit("/", 1)[1]
-    text = text.replace(
-        f"| `{subject}` | `ses-01` | `{name}` |",
-        f"| `{subject}` | `ses-01` | `{subject}_ses-01_space-{SPACE}_electrodes.tsv` | [`{name}`]({repo}/blob/{sha}/{path}) |",
-    )
-text = text.replace("preserving every source RAVE column.", "preserving every column of the RAVE source.")
-text = text.replace("_space-MNI152_electrodes.tsv`", f"_space-{SPACE}_electrodes.tsv`")
-text = text.replace(
-    "The BIDS coordinates are copied from the RAVE `MNI152_x`, `MNI152_y`, and `MNI152_z` columns used by the viewer.",
-    f"The BIDS coordinates are copied from the RAVE `MNI152_x`, `MNI152_y`, and `MNI152_z` columns used by the viewer, which are in {SPACE} (FSL's MNI152).",
-)
-readme.write_text(text)
+(root / "README.md").write_text(f"""# RAVE Visualizer Demos
+
+This root-level BIDS derivative dataset contains RAVE-compatible electrode coordinate TSV files for testing the EMBER RAVE Visualizer.
+
+Each electrode table was converted from an upstream RAVE CSV (pinned to a fixed commit of the RAVE website repository) to a BIDS `_electrodes.tsv`, one mock participant per source:
+
+| Participant | Electrodes file (this dataset) | Upstream RAVE source |
+| --- | --- | --- |
+{rows}
+
+Each table adds the standard BIDS `name`, `x`, `y`, `z`, and `size` columns while preserving every column of the RAVE source.
+The BIDS coordinates are copied from the RAVE `MNI152_x`, `MNI152_y`, and `MNI152_z` columns used by the viewer, which are in {SPACE} (FSL's MNI152).
+Contact surface area was unavailable in the sources, so the BIDS `size` column contains `n/a`.
+""")
