@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.3
+
+#### 🚀 Enhancement
+
+- The RAVE.wiki header logo now opens RAVE.wiki in a new tab.
+
 ## 0.3.2
 
 #### 🚀 Enhancement
