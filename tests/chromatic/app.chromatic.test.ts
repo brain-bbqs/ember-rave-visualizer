@@ -9,14 +9,15 @@ forEachViewport(test, "Main page - local table picker", async ({ page }) => {
 });
 
 forEachViewport(test, "Main page - remote URL picker", async ({ page }) => {
-  await page.goto("/?test&fake_viewer&source_url");
+  await page.goto("/?test&fake_viewer");
+  await page.locator("#source-url-btn").click();
   await expect(page.locator("#url-source-pane")).toBeVisible();
   await expect(page.locator("#viewer-test-placeholder")).toBeVisible();
   await expectNoHorizontalOverflow(page);
 });
 
 forEachViewport(test, "Main page - electrode table loaded", async ({ page }) => {
-  await page.goto("/?test&mock_table");
+  await page.goto("/?test&fake_viewer&mock_table");
   await expect(page.locator("#load-status")).toContainText("test-injection-mock-electrodes.tsv loaded");
   await expect(page.locator("#viewer-test-placeholder")).toBeVisible();
   await expectNoHorizontalOverflow(page);

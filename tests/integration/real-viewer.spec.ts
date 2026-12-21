@@ -77,3 +77,14 @@ test("loads the real RAVE viewer from its data folder and plots the README examp
   await expect(page.locator("#load-status")).toContainText("9 electrodes · 5 columns");
   expect(failedViewerRequests).toEqual([]);
 });
+
+test("renders the mock table's eight electrodes in the real RAVE viewer from ?test&mock_table", async ({ page }) => {
+  test.setTimeout(180_000);
+  await page.goto("/?test&mock_table");
+  await expect(page.locator("#viewer-test-placeholder")).toBeHidden();
+  await expect(page.locator("#viewer-loading")).toBeHidden({ timeout: 150_000 });
+  await expect(page.locator("#load-status")).toContainText("test-injection-mock-electrodes.tsv loaded", {
+    timeout: 30_000,
+  });
+  await expect(page.locator("#load-status")).toContainText("8 electrodes · 7 columns");
+});

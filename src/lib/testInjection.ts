@@ -1,12 +1,11 @@
 import type { ArchiveDandiset, ArchiveTable } from "./archives";
 
 export interface TestInjection {
+  /** Loads `synthesizeMockTable()` at boot, into whichever viewer the page uses. */
   mockTable: boolean;
+  /** Swaps the WebGL engine for a labelled placeholder, for deterministic snapshots and CI. */
   fakeViewer: boolean;
-  sourceUrl: boolean;
-  /** Opens the Browse EMBER pane. Implied by `remoteListing`. */
-  sourceEmber: boolean;
-  /** Fakes the browse pane's whole listing with this many tables, bypassing the bucket and the API.
+  /** Opens the Browse EMBER pane on a fake listing of this many tables, bypassing the bucket and the API.
    * Null when `remote_listing` was not given. */
   remoteListing: number | null;
   /** Renders the header as a fake account would, with no token and no call to the archive. */
@@ -32,9 +31,7 @@ export function readTestInjection(search: string): TestInjection | null {
   const signedOut = params.has("signed_out");
   return {
     mockTable,
-    fakeViewer: mockTable || params.has("fake_viewer"),
-    sourceUrl: params.has("source_url"),
-    sourceEmber: params.has("source_ember") || remoteListing !== null,
+    fakeViewer: params.has("fake_viewer"),
     remoteListing,
     signedIn: !signedOut && params.has("signed_in"),
     signedOut,
@@ -46,8 +43,14 @@ export const MOCK_TABLE_NAME = "test-injection-mock-electrodes.tsv";
 export function synthesizeMockTable(): File {
   const table = [
     "Electrode\tMNI152_x\tMNI152_y\tMNI152_z\tLabel\tGroup\tRadius",
-    "1\t-28.23\t15.38\t-39.43\tTEST-A1\tTEST-A\t1",
-    "2\t-33.50\t16.10\t-36.69\tTEST-A2\tTEST-A\t1",
+    "1\t-24\t-5\t-18\tTEST-A1\tTEST-A\t1.5",
+    "2\t-29\t-5\t-18\tTEST-A2\tTEST-A\t1.5",
+    "3\t-34\t-5\t-18\tTEST-A3\tTEST-A\t1.5",
+    "4\t-39\t-5\t-18\tTEST-A4\tTEST-A\t1.5",
+    "5\t26\t-21\t-13\tTEST-B1\tTEST-B\t1.5",
+    "6\t31\t-21\t-13\tTEST-B2\tTEST-B\t1.5",
+    "7\t36\t-21\t-13\tTEST-B3\tTEST-B\t1.5",
+    "8\t41\t-21\t-13\tTEST-B4\tTEST-B\t1.5",
   ].join("\n");
   return new File([table], MOCK_TABLE_NAME, { type: "text/tab-separated-values" });
 }

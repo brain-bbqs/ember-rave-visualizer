@@ -11,11 +11,12 @@ const fetcher = vi.fn(async () => ({
 
 beforeAll(async () => {
   vi.stubGlobal("fetch", fetcher);
-  await bootMain("?test&fake_viewer&source_url");
+  await bootMain("?test&fake_viewer");
+  el("source-url-btn").click();
 });
 
 describe("main.ts remote URL flow", () => {
-  it("opens directly on the URL source pane", () => {
+  it("switches to the URL source pane", () => {
     expect(el("local-source-pane").hidden).toBe(true);
     expect(el("url-source-pane").hidden).toBe(false);
   });

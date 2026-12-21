@@ -42,7 +42,7 @@ test.describe("EMBER RAVE Visualizer", () => {
   });
 
   forEachViewport(test, "keeps Reset on one line in the load card's top-right corner", async ({ page }) => {
-    await page.goto("/?test&mock_table");
+    await page.goto("/?test&fake_viewer&mock_table");
     const reset = page.locator("#clear-electrodes-btn");
     await expect(reset).toHaveText("Reset");
     const row = await page.locator("#load-card .card-toprow").boundingBox();
@@ -73,7 +73,8 @@ test.describe("EMBER RAVE Visualizer", () => {
     await page.route(rawUrl, async (route) => {
       await route.fulfill({ status: 200, contentType: "text/csv", body: VALID_CSV });
     });
-    await page.goto("/?test&fake_viewer&source_url");
+    await page.goto("/?test&fake_viewer");
+    await page.locator("#source-url-btn").click();
     await expect(page.locator("#url-source-pane")).toBeVisible();
     await page
       .locator("#url-input")
@@ -83,8 +84,8 @@ test.describe("EMBER RAVE Visualizer", () => {
     await expect(page.locator("#load-status")).toContainText("raw.githubusercontent.com");
   });
 
-  test("lands on a deterministic loaded state from ?test&mock_table", async ({ page }) => {
-    await page.goto("/?test&mock_table");
+  test("lands on a deterministic loaded state from ?test&fake_viewer&mock_table", async ({ page }) => {
+    await page.goto("/?test&fake_viewer&mock_table");
     await expect(page.locator("#load-status")).toContainText("test-injection-mock-electrodes.tsv loaded");
     await expect(page.locator("#viewer-test-placeholder")).toBeVisible();
   });
