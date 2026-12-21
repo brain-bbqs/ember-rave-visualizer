@@ -4,7 +4,7 @@
 
 #### 🚀 Enhancement
 
-- The RAVE.wiki header logo now opens RAVE.wiki in a new tab.
+- The RAVE.wiki header logo now opens RAVE.wiki in a new tab. ([#28](https://github.com/brain-bbqs/ember-rave-visualizer/pull/28))
 
 ## 0.3.2
 
