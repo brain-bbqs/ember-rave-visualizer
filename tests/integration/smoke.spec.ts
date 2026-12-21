@@ -62,6 +62,47 @@ test.describe("EMBER RAVE Visualizer", () => {
     expect(lines).toBe(1);
   });
 
+  forEachViewport(test, "draws the header logo larger without moving the rest of the header", async ({ page }) => {
+    await page.goto("/?test&fake_viewer");
+    const logo = page.locator(".header-logo");
+    await expect(logo).toHaveJSProperty("complete", true);
+    const measure = () =>
+      page.evaluate(() => {
+        const box = (rect: DOMRect) => [rect.left, rect.top, rect.right, rect.bottom];
+        const text = (element: Element) => {
+          const range = element.ownerDocument.createRange();
+          range.selectNodeContents(element);
+          return box(range.getBoundingClientRect());
+        };
+        const find = (selector: string) => {
+          const element = document.querySelector(selector);
+          if (!element) throw new Error(`${selector} is not on the page`);
+          return element;
+        };
+        return {
+          logo: box(find(".header-logo").getBoundingClientRect()),
+          title: text(find(".site-header h1")),
+          description: text(find(".site-subtitle span")),
+          actions: box(find(".header-actions").getBoundingClientRect()),
+          card: box(find("#load-card").getBoundingClientRect()),
+        };
+      });
+
+    const drawn = await measure();
+    // The shell's own logo: what the header is laid out around when nothing is drawn larger.
+    await page.addStyleTag({ content: ".header-logo { height: 3rem !important; margin: 0 !important; }" });
+    const shell = await measure();
+
+    const [left, top, right, bottom] = drawn.logo;
+    expect(bottom - top).toBeGreaterThan(shell.logo[3] - shell.logo[1]);
+    expect(top).toBeGreaterThanOrEqual(0);
+    for (const part of ["title", "description", "actions", "card"] as const) {
+      for (const [edge, value] of drawn[part].entries()) expect(value).toBeCloseTo(shell[part][edge], 0);
+      const [partLeft, partTop, partRight, partBottom] = drawn[part];
+      expect(right <= partLeft || left >= partRight || bottom <= partTop || top >= partBottom).toBe(true);
+    }
+  });
+
   test("rejects a non-table drop before trying to load it", async ({ page }) => {
     await page.goto("/?test&fake_viewer");
     await dropFile(page, { name: "notes.txt", mimeType: "text/plain", buffer: Buffer.from("hello") });

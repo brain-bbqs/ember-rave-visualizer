@@ -13,11 +13,44 @@
   --page-max-width: 1400px;
 }
 
-/* The RAVE.wiki mark carries its own wordmark, which the shell's 3rem leaves too small to read.
-   On a narrow phone it gives the width back, down to that 3rem, so the sign-in button beside it
-   stays on one line. */
+/* The RAVE.wiki mark carries its own wordmark, which the shell's 3rem leaves too small to read, so
+   it is drawn larger than its place in the header grid. The negative margins give back exactly
+   what the larger drawing adds: the grid still sees a 3rem logo, and the title, the description
+   and the header actions stay where the shell puts them. The sizes below are what fits without
+   touching any of those.
+
+   On a phone the title sits under the logo and the header actions beside it, so it grows from the
+   middle of its row, as far as the room beside the actions allows. */
 .header-logo {
-  height: clamp(3rem, calc(80vw - 15rem), 4.7rem);
+  --logo-height: clamp(3rem, calc(80vw - 15rem), 4.5rem);
+  --logo-shift: 0rem;
+  --logo-overhang: calc(var(--logo-height) - 3rem);
+  height: var(--logo-height);
+  margin-top: calc(var(--logo-shift) - var(--logo-overhang) / 2);
+  margin-bottom: calc(0rem - var(--logo-shift) - var(--logo-overhang) / 2);
+  /* 256 / 206, the artwork's width for each unit of height. */
+  margin-right: calc(var(--logo-overhang) * -1.2427);
+}
+
+/* Once the header is three columns the description runs close under the whole title row, so the
+   logo lifts just enough to clear it. In the first few pixels of that layout the title starts
+   almost at the logo's edge, so the size still follows the width there. */
+@media (min-width: 601px) {
+  .header-logo {
+    --logo-height: clamp(3rem, calc(80vw - 26rem), 4.5rem);
+    --logo-shift: -0.375rem;
+  }
+}
+
+/* With room beside the centred description, the logo is centred on the title and description
+   together (half the description's 0.75rem margin and 1.5rem line below the row's own middle), and
+   grows to twice the shell's size as the description's left edge moves away. The 18rem allows for a
+   description up to 42rem wide, a tenth more than it measures. */
+@media (min-width: 896px) {
+  .header-logo {
+    --logo-height: clamp(4.5rem, calc(40.2vw - 18rem), 6rem);
+    --logo-shift: 1.125rem;
+  }
 }
 
 /* This viewer uses a substantially wider content column than the shared shell's default app.
