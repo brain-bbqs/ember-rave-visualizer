@@ -14,6 +14,7 @@ test.describe("EMBER RAVE Visualizer", () => {
     await expect(page.locator("h1")).toHaveText("EMBER RAVE Visualizer");
     await expect(page.locator(".site-subtitle")).toContainText("MNI152 template brain");
     await expect(page.locator(".header-logo")).toBeVisible();
+    await expect(page.locator("a .header-logo")).toHaveCount(0);
     await expect(page.locator(".brand-watermark-logo")).toBeVisible();
     await expect(page.locator("#version-indicator")).toHaveAttribute(
       "href",
