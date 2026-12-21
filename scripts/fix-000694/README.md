@@ -7,7 +7,7 @@ Paste this into a bash terminal, with an EMBER API key at hand (dandi-cli asks f
 ```bash
 {
   scratch="$(mktemp -d)" &&
-  git clone --quiet --filter=blob:none --branch claude/project-thread-6tw8vb https://github.com/brain-bbqs/ember-rave-visualizer "$scratch" &&
+  git clone --quiet --filter=blob:none --branch fix-dandiset-000694-bids https://github.com/brain-bbqs/ember-rave-visualizer "$scratch" &&
   UPLOAD=1 bash "$scratch/scripts/fix-000694/run.sh"
   rm -rf "$scratch"
 }
