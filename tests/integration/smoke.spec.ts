@@ -6,6 +6,28 @@ import { dropFile } from "./helpers/drop";
 const VALID_TSV = "Electrode\tMNI152_x\tMNI152_y\tMNI152_z\tLabel\n1\t-8.2\t4.2\t30.1\tA1";
 const VALID_CSV = "Electrode,MNI152_x,MNI152_y,MNI152_z,Label\n1,-8.2,4.2,30.1,A1";
 
+// The shared shell's header as it lays out its own 3rem logo, restated from @brain-bbqs/ui's
+// shell.css so a test can put it back and see that the app's larger drawing moved nothing.
+const SHELL_HEADER = `
+  .site-header { position: static !important; }
+  .header-logo {
+    position: static !important;
+    width: auto !important;
+    max-width: none !important;
+    height: 3rem !important;
+    max-height: none !important;
+    transform: none !important;
+  }
+  @media (min-width: 601px) {
+    .site-header { grid-template-columns: 1fr auto 1fr !important; }
+    .header-logo, .site-header > h1, .header-actions { grid-area: auto !important; }
+  }
+  @media (max-width: 600px) {
+    .site-header { grid-template-columns: auto 1fr !important; }
+    .header-logo { grid-area: 1 / 1 !important; }
+  }
+`;
+
 test.describe("EMBER RAVE Visualizer", () => {
   test("renders the BBQS shell, source picker, viewer, and credits", async ({ page }) => {
     await page.setViewportSize({ width: 2048, height: 1100 });
@@ -60,6 +82,46 @@ test.describe("EMBER RAVE Visualizer", () => {
     expect(button.y + button.height).toBeLessThanOrEqual(picker.y + picker.height);
     expect(button.x >= picker.x + picker.width || button.y + button.height <= picker.y).toBe(true);
     expect(lines).toBe(1);
+  });
+
+  forEachViewport(test, "draws the header logo larger without moving the rest of the header", async ({ page }) => {
+    await page.goto("/?test&fake_viewer");
+    const logo = page.locator(".header-logo");
+    await expect(logo).toHaveJSProperty("complete", true);
+    const measure = () =>
+      page.evaluate(() => {
+        const box = (rect: DOMRect) => [rect.left, rect.top, rect.right, rect.bottom];
+        const text = (element: Element) => {
+          const range = element.ownerDocument.createRange();
+          range.selectNodeContents(element);
+          return box(range.getBoundingClientRect());
+        };
+        const find = (selector: string) => {
+          const element = document.querySelector(selector);
+          if (!element) throw new Error(`${selector} is not on the page`);
+          return element;
+        };
+        return {
+          logo: box(find(".header-logo").getBoundingClientRect()),
+          title: text(find(".site-header h1")),
+          description: text(find(".site-subtitle span")),
+          actions: box(find(".header-actions").getBoundingClientRect()),
+          card: box(find("#load-card").getBoundingClientRect()),
+        };
+      });
+
+    const drawn = await measure();
+    await page.addStyleTag({ content: SHELL_HEADER });
+    const shell = await measure();
+
+    const [left, top, right, bottom] = drawn.logo;
+    expect(bottom - top).toBeGreaterThan(shell.logo[3] - shell.logo[1]);
+    expect(top).toBeGreaterThanOrEqual(0);
+    for (const part of ["title", "description", "actions", "card"] as const) {
+      for (const [edge, value] of drawn[part].entries()) expect(value).toBeCloseTo(shell[part][edge], 0);
+      const [partLeft, partTop, partRight, partBottom] = drawn[part];
+      expect(right <= partLeft || left >= partRight || bottom <= partTop || top >= partBottom).toBe(true);
+    }
   });
 
   test("rejects a non-table drop before trying to load it", async ({ page }) => {
