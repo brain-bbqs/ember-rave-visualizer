@@ -37,7 +37,7 @@ export UV_PYTHON_INSTALL_DIR="$sandbox/python"
 export UV_NO_CONFIG=1
 export PIP_CACHE_DIR="$sandbox/pip-cache"
 export XDG_CACHE_HOME="$sandbox/cache"
-export XDG_STATE_HOME="$sandbox/state"  # dandi-cli writes its logs here
+export XDG_STATE_HOME="$sandbox/state"  # dandi-cli logs, on Linux; macOS keeps them in ~/Library/Logs/dandi-cli
 export DANDI_NO_ET=1
 
 echo "Installing uv, Python and dandi-cli into $sandbox"
@@ -87,7 +87,7 @@ fi
 
 # overwrite, not skip: the rewritten sidecars and README must replace their earlier versions.
 # --validation ignore only because dandi-cli also reports dandiset.yaml as non-BIDS; the check above already passed.
-dandi upload --instance "$instance" --existing overwrite --validation ignore
+dandi upload --dandi-instance "$instance" --existing overwrite --validation ignore
 mapfile -t replaced < <(comm -23 ../before.txt ../after.txt | sed "s#^\./#dandi://$instance/$dandiset/#")
 if (( ${#replaced[@]} )); then
     dandi delete --force "${replaced[@]}"
