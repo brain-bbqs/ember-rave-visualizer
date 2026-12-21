@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.2
+
+#### 🚀 Enhancement
+
+- The RAVE.wiki brain mosaic now appears as the app's header and browser icon ([#25](https://github.com/brain-bbqs/ember-rave-visualizer/pull/25))
+
 ## 0.3.1
 
 #### 🏠 Internal

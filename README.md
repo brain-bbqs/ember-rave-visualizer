@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="src/assets/app-logo.svg" width="120" alt="EMBER RAVE Visualizer logo"/>
+  <img src="src/assets/rave-wiki-logo.png" width="120" alt="EMBER RAVE Visualizer logo"/>
   <h1 align="center">EMBER RAVE Visualizer</h1>
   <p align="center">
     <a href="https://codecov.io/github/brain-bbqs/ember-rave-visualizer?branch=main"><img src="https://codecov.io/github/brain-bbqs/ember-rave-visualizer/coverage.svg?branch=main" alt="codecov"></a>
