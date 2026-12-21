@@ -13,9 +13,11 @@
   --page-max-width: 1400px;
 }
 
-/* The RAVE.wiki mark carries its own wordmark, which the shell's 3rem leaves too small to read. */
+/* The RAVE.wiki mark carries its own wordmark, which the shell's 3rem leaves too small to read.
+   On a narrow phone it gives the width back, down to that 3rem, so the sign-in button beside it
+   stays on one line. */
 .header-logo {
-  height: 3.9rem;
+  height: clamp(3rem, calc(80vw - 15rem), 4.7rem);
 }
 
 /* This viewer uses a substantially wider content column than the shared shell's default app.
