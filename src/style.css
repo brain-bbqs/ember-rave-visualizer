@@ -25,7 +25,7 @@
   --shell-logo-width: calc(3rem * 256 / 206);
 }
 
-.header-logo {
+.header-logo-link {
   /* The description runs close under the whole title row, so the logo lifts just enough to clear
      it. */
   --logo-height: 4.5rem;
@@ -35,11 +35,16 @@
   grid-area: 1 / 1 / 2 / 2;
   top: 50%;
   left: 0;
+  max-width: 100%;
+  transform: translateY(calc(-50% + var(--logo-shift)));
+}
+
+.header-logo {
+  display: block;
   width: auto;
   max-width: 100%;
   height: auto;
   max-height: var(--logo-height);
-  transform: translateY(calc(-50% + var(--logo-shift)));
 }
 
 /* The shell's own columns, with the logo's minimum written in now that the logo is not in the
@@ -62,7 +67,7 @@
    logo is twice the shell's size and centred on the title and description together: half the
    description's 0.75rem margin and 1.5rem line below the row's own middle. */
 @media (min-width: 1024px) {
-  .header-logo {
+  .header-logo-link {
     --logo-height: 6rem;
     --logo-shift: 1.125rem;
   }
@@ -76,7 +81,7 @@
     grid-template-columns: minmax(var(--shell-logo-width), 1fr) auto;
   }
 
-  .header-logo {
+  .header-logo-link {
     --logo-shift: 0rem;
   }
 }

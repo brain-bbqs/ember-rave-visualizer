@@ -10,8 +10,12 @@ const VALID_CSV = "Electrode,MNI152_x,MNI152_y,MNI152_z,Label\n1,-8.2,4.2,30.1,A
 // shell.css so a test can put it back and see that the app's larger drawing moved nothing.
 const SHELL_HEADER = `
   .site-header { position: static !important; }
-  .header-logo {
+  .header-logo-link {
     position: static !important;
+    max-width: none !important;
+    transform: none !important;
+  }
+  .header-logo {
     width: auto !important;
     max-width: none !important;
     height: 3rem !important;
@@ -20,11 +24,11 @@ const SHELL_HEADER = `
   }
   @media (min-width: 601px) {
     .site-header { grid-template-columns: 1fr auto 1fr !important; }
-    .header-logo, .site-header > h1, .header-actions { grid-area: auto !important; }
+    .header-logo-link, .site-header > h1, .header-actions { grid-area: auto !important; }
   }
   @media (max-width: 600px) {
     .site-header { grid-template-columns: auto 1fr !important; }
-    .header-logo { grid-area: 1 / 1 !important; }
+    .header-logo-link { grid-area: 1 / 1 !important; }
   }
 `;
 
@@ -36,7 +40,9 @@ test.describe("EMBER RAVE Visualizer", () => {
     await expect(page.locator("h1")).toHaveText("EMBER RAVE Visualizer");
     await expect(page.locator(".site-subtitle")).toContainText("MNI152 template brain");
     await expect(page.locator(".header-logo")).toBeVisible();
-    await expect(page.locator("a .header-logo")).toHaveCount(0);
+    const logoLink = page.getByRole("link", { name: "RAVE.wiki" });
+    await expect(logoLink).toHaveAttribute("href", "https://rave.wiki/");
+    await expect(logoLink).toHaveAttribute("target", "_blank");
     await expect(page.locator(".brand-watermark-logo")).toBeVisible();
     await expect(page.locator("#version-indicator")).toHaveAttribute(
       "href",
