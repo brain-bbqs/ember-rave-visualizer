@@ -62,6 +62,14 @@ To change only those settings, such as the viewer adapter that lays the view out
 node scripts/reapply-rave-settings.ts
 ```
 
+## Daily live checks
+
+`npm run test:live` checks that every external link still leads somewhere.
+It reads the `href` and `src` attributes of `index.html` and every address outside code in the tracked Markdown files, leaving out the vendored viewer, and requests each one.
+A link fails when its site does not answer or answers with an error such as 404; a 401, 403 or 429 passes, because it means the site turned a script away, not that the page is gone.
+This repository's own pull request and issue pages, which the changelog links to, are not requested.
+`.github/workflows/daily_live_checks.yml` runs the checks once a day and emails when one fails.
+
 ## Deployment
 
 The production site is deployed from `main` to the `gh-pages` branch by `.github/workflows/deploy.yml`.

@@ -8,6 +8,7 @@
     "../scripts",
     "vite.config.ts",
     "vitest.config.ts",
+    "vitest.live.config.ts",
     "playwright.config.ts",
     "playwright.chromatic.config.ts",
     "storybook/main.ts",
