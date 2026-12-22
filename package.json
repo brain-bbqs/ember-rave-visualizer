@@ -1,6 +1,6 @@
 {
   "name": "ember-rave-visualizer",
-  "version": "0.3.3",
+  "version": "0.3.4",
   "description": "Visualize intracranial electrode coordinates on an interactive RAVE MNI152 template brain.",
   "type": "module",
   "license": "MIT",
@@ -11,6 +11,7 @@
     "test": "vitest run --config configs/vitest.config.ts",
     "test:watch": "vitest --config configs/vitest.config.ts",
     "test:coverage": "vitest run --coverage --config configs/vitest.config.ts",
+    "test:live": "vitest run --config configs/vitest.live.config.ts",
     "test:integration": "playwright test --config configs/playwright.config.ts",
     "test:chromatic": "playwright test --config configs/playwright.chromatic.config.ts",
     "typecheck": "tsc --noEmit",

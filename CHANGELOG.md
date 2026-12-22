@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.4
+
+#### 🏠 Internal
+
+- A daily check now confirms every external link on the page and in the repository's documents still leads somewhere. ([#29](https://github.com/brain-bbqs/ember-rave-visualizer/pull/29))
+
 ## 0.3.3
 
 #### 🚀 Enhancement
