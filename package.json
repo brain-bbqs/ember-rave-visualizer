@@ -1,6 +1,6 @@
 {
   "name": "ember-rave-visualizer",
-  "version": "0.3.4",
+  "version": "0.4.0",
   "description": "Visualize intracranial electrode coordinates on an interactive RAVE MNI152 template brain.",
   "type": "module",
   "license": "MIT",

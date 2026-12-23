@@ -32,6 +32,7 @@ The app accepts tabular files (`.tsv`/`.csv`) of the following structure:
 Tables can be loaded from your computer, from a public URL, or picked out of the [EMBER archive](https://dandi.emberarchive.org) under Browse EMBER.
 The periodically refreshed [`qualifying-rave-visualizer-content-ids`](https://github.com/ember-cache/qualifying-rave-visualizer-content-ids) index accelerates browsing, while the browser caches file checks by immutable content ID and compatible tables by Dandiset manifest ETag.
 Sign in with EMBER to also scan your own embargoed datasets; only public or embargoed CSV and TSV files with RAVE-compatible headers are shown.
+Electrodes without display data use a high-contrast red, and selecting one moves the MRI slice crosshairs to it and labels its `wmparc` brain region.
 
 ---
 

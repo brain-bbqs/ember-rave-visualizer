@@ -76,6 +76,7 @@ export function createViewerBridge(frame: HTMLIFrameElement): ViewerPort {
       if (!handlers.includes("ElectrodeCoordinateHandler")) {
         throw new Error("RAVE did not recognize this file as an electrode coordinate table.");
       }
+      current.controllerGUI.getController("Display Data").setValue("[None]");
     },
     async clearElectrodes(): Promise<void> {
       const current = await requireApp();

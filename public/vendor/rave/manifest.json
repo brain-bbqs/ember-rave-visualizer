@@ -1,7 +1,7 @@
 {
   "source": {
     "sha256": "936f3ff65ae9af758437696932c26f8176f5afdbd88760a8b5da7c42bf6583e4",
-    "trimmedSha256": "e0fa5931c001d3946bd6aa0c1c634743c6d06b2f26fcb701eb81bb27f40ac3ce"
+    "trimmedSha256": "7f77411820385186a5e0004767e4fa73320b411b87492d89436625f24b3ab3e4"
   },
   "dataFolder": "data/",
   "droppedParts": {
@@ -10,9 +10,7 @@
       "sphere.reg",
       "pial-outer-smoothed"
     ],
-    "atlases": [
-      "wmparc"
-    ],
+    "atlases": [],
     "annotations": [
       "aparc.a2009s"
     ]
@@ -67,6 +65,13 @@
       "stored": "cvs_avg35_inMNI152/mri/brainmask.mgz"
     },
     {
+      "path": "cvs_avg35_inMNI152/mri/wmparc.mgz",
+      "type": "application/octet-stream",
+      "size": 482319,
+      "sha256": "f94c40a55b3259c17d707c56f7efd9061342d4ee5d20d2ca7b8cc3d4e27c2a04",
+      "stored": "cvs_avg35_inMNI152/mri/wmparc.mgz"
+    },
+    {
       "path": "cvs_avg35_inMNI152/surf/lh.pial",
       "type": "application/octet-stream",
       "size": 4948669,
@@ -99,18 +104,12 @@
     {
       "path": "ember-config_d555c502d103ac9248f03ae2d7c7b75d.json",
       "type": "application/json",
-      "size": 9200,
-      "sha256": "43809460e69b9a62a8582ff98a4586a267b5f32d3c59bfaa34be04a6e879b559",
+      "size": 10345,
+      "sha256": "0e3d276522b882373a90fa42087033391d2161bda5f0acaf7479eef053606042",
       "stored": "ember-config_d555c502d103ac9248f03ae2d7c7b75d.json"
     }
   ],
   "dropped": [
-    {
-      "path": "cvs_avg35_inMNI152/mri/wmparc.mgz",
-      "type": "application/octet-stream",
-      "size": 482319,
-      "sha256": "f94c40a55b3259c17d707c56f7efd9061342d4ee5d20d2ca7b8cc3d4e27c2a04"
-    },
     {
       "path": "cvs_avg35_inMNI152/surf/lh.aparc.a2009s.annot",
       "type": "application/octet-stream",

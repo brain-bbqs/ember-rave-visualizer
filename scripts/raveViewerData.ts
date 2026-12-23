@@ -73,14 +73,19 @@ export interface TemplateDrops {
 
 export const NO_DROPS: TemplateDrops = { surfaces: [], atlases: [], annotations: [] };
 
-// The engine draws a table's electrodes on the pial surface whatever the table holds, and reads their
-// labels from the table, so the template's other surfaces, its atlas and its surface annotation are
-// only display options, which this app does without: together they are two thirds of its data.
+// The engine draws a table's electrodes on the pial surface whatever the table holds, so the other
+// surfaces and surface annotation are only display options this app does without. The wmparc atlas
+// stays so the slice panels can name the brain region under a selected electrode.
 export const DROPPED_PARTS: TemplateDrops = {
   surfaces: ["inflated", "sphere.reg", "pial-outer-smoothed"],
-  atlases: ["wmparc"],
+  atlases: [],
   annotations: ["aparc.a2009s"],
 };
+
+export const DEFAULT_ELECTRODE_COLOR = "#ff0000";
+export const DEFAULT_ATLAS = "wmparc";
+export const DEFAULT_ATLAS_DISPLAY = "hidden";
+export const DEFAULT_SLICE_MODE = "snap-to-electrode";
 
 export const DERIVED_CONFIG_PREFIX = "ember-";
 
@@ -88,7 +93,9 @@ export const DATA_MARKER = `<!-- Template data: ${DATA_FOLDER} (see manifest.jso
 
 // The engine evaluates this once its data has loaded, with `app` and `canvas` in scope. Besides
 // handing the app to the parent page, it starts the control panel closed, with its sections collapsed
-// for when it is opened, and lays the view out for the frame:
+// for when it is opened, gives otherwise uncolored electrodes a red default, keeps the wmparc atlas
+// active but hidden, follows electrode selections in the slice panels, and lays the view out for the
+// frame:
 // - The engine narrows its canvas to dock the control panel in a column beside it; the canvas runs
 //   the full width instead, under the panel as it already does under the slice panels, so the
 //   frame's bottom-right corner is part of the view.
@@ -102,6 +109,10 @@ export const DATA_MARKER = `<!-- Template data: ${DATA_FOLDER} (see manifest.jso
 //   of 1/zoom, so each frame's placement is moved along the camera's right axis.
 export const VIEWER_ADAPTER = `window.raveViewerApp = app;
 app.controllerGUI.getController('Dragdrop Uploader').hide();
+app.controllerGUI.getController('Inactive Color').setValue('${DEFAULT_ELECTRODE_COLOR}');
+app.controllerGUI.getController('Voxel Type').setValue('${DEFAULT_ATLAS}');
+app.controllerGUI.getController('Voxel Display').setValue('${DEFAULT_ATLAS_DISPLAY}');
+app.controllerGUI.getController('Slice Mode').setValue('${DEFAULT_SLICE_MODE}');
 app.controllerGUI.folders.forEach((folder) => folder.close());
 app.controllerGUI.close();
 if (!canvas.emberCentred) {
