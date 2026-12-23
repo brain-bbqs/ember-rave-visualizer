@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.0
+
+#### 🚀 Enhancement
+
+- Electrodes now default to red, and clicks synchronize MRI slices and show `wmparc` brain-region labels. ([#31](https://github.com/brain-bbqs/ember-rave-visualizer/pull/31))
+
 ## 0.3.4
 
 #### 🏠 Internal
