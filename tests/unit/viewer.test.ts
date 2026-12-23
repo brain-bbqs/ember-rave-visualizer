@@ -30,12 +30,16 @@ beforeEach(() => {
 describe("createViewerBridge", () => {
   it("uses the registered RAVE app to load a CSV", async () => {
     const { frame, app } = setup();
+    const displayData = { setValue: vi.fn() };
+    app.controllerGUI.getController.mockReturnValue(displayData);
     const bridge = createViewerBridge(frame);
     const file = new File(["csv"], "subject.csv");
     await expect(bridge.whenReady()).resolves.toBeUndefined();
     await bridge.loadTable(file);
     expect(app.fileLoader.loadFromResponse).toHaveBeenCalledWith(file);
     expect(app.handleFileData).toHaveBeenCalledWith({ parsed: true }, "subject.csv", { clearFirst: true });
+    expect(app.controllerGUI.getController).toHaveBeenCalledWith("Display Data");
+    expect(displayData.setValue).toHaveBeenCalledWith("[None]");
   });
 
   it("reports a table RAVE does not recognize as electrode coordinates", async () => {

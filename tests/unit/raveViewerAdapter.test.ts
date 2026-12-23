@@ -1,5 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
-import { VIEWER_ADAPTER } from "../../scripts/raveViewerData";
+import {
+  DEFAULT_ATLAS,
+  DEFAULT_ATLAS_DISPLAY,
+  DEFAULT_ELECTRODE_COLOR,
+  DEFAULT_SLICE_MODE,
+  VIEWER_ADAPTER,
+} from "../../scripts/raveViewerData";
 
 const ORIGIN = "https://example.org";
 const FRAME = { width: 1366, height: 838 };
@@ -11,8 +17,23 @@ const DOCKED_HEIGHT = (FRAME.height * DOCKED) / FRAME.width;
 function setup() {
   const folders = [{ close: vi.fn() }, { close: vi.fn() }];
   const uploader = { hide: vi.fn() };
+  const inactiveColor = { setValue: vi.fn() };
+  const voxelType = { setValue: vi.fn() };
+  const voxelDisplay = { setValue: vi.fn() };
+  const sliceMode = { setValue: vi.fn() };
+  const controllers = {
+    "Dragdrop Uploader": uploader,
+    "Inactive Color": inactiveColor,
+    "Voxel Type": voxelType,
+    "Voxel Display": voxelDisplay,
+    "Slice Mode": sliceMode,
+  };
   const app = {
-    controllerGUI: { folders, getController: vi.fn(() => uploader), close: vi.fn() },
+    controllerGUI: {
+      folders,
+      getController: vi.fn((name: keyof typeof controllers) => controllers[name]),
+      close: vi.fn(),
+    },
     controllerClosed: false,
     $wrapper: { clientWidth: FRAME.width, clientHeight: FRAME.height },
     $settingsPanel: { offsetWidth: 300, style: { maxHeight: "" } },
@@ -94,6 +115,10 @@ function setup() {
     at,
     folders,
     uploader,
+    inactiveColor,
+    voxelType,
+    voxelDisplay,
+    sliceMode,
     originals,
     observers,
     page,
@@ -103,12 +128,16 @@ function setup() {
 }
 
 describe("viewer adapter", () => {
-  it("exposes the app, hides the engine's uploader, closes the control panel and announces readiness", () => {
-    const { app, folders, uploader, page, run } = setup();
+  it("applies the EMBER viewer defaults and announces readiness", () => {
+    const { app, folders, uploader, inactiveColor, voxelType, voxelDisplay, sliceMode, page, run } = setup();
     run();
     expect(page.raveViewerApp).toBe(app);
     expect(app.controllerGUI.getController).toHaveBeenCalledWith("Dragdrop Uploader");
     expect(uploader.hide).toHaveBeenCalled();
+    expect(inactiveColor.setValue).toHaveBeenCalledWith(DEFAULT_ELECTRODE_COLOR);
+    expect(voxelType.setValue).toHaveBeenCalledWith(DEFAULT_ATLAS);
+    expect(voxelDisplay.setValue).toHaveBeenCalledWith(DEFAULT_ATLAS_DISPLAY);
+    expect(sliceMode.setValue).toHaveBeenCalledWith(DEFAULT_SLICE_MODE);
     for (const folder of folders) expect(folder.close).toHaveBeenCalled();
     expect(app.controllerGUI.close).toHaveBeenCalled();
     expect(page.parent.postMessage).toHaveBeenCalledWith({ type: "ember-rave-viewer-ready" }, ORIGIN);

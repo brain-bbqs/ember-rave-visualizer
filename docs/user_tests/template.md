@@ -9,19 +9,20 @@ Run this checklist on the deployed site and record any failures under **Extra no
 
 ## Loading electrode coordinates
 
-- [ ] Dropping a valid electrode CSV loads its contacts into the MNI152 viewer
-- [ ] Browsing for the same CSV produces the same result
-- [ ] A non-CSV file, multiple files, and a CSV missing required columns each show a useful refusal
-- [ ] A public raw CSV URL loads successfully
-- [ ] A GitHub `/blob/` CSV URL is converted and loads successfully
-- [ ] Removing electrodes clears the viewer and returns the loader to its idle state
+- [ ] Dropping a valid electrode CSV or TSV loads its contacts into the MNI152 viewer
+- [ ] Browsing for the same table produces the same result
+- [ ] A non-table file, multiple files, and a table missing required columns each show a useful refusal
+- [ ] A public raw table URL loads successfully
+- [ ] A GitHub `/blob/` table URL is converted and loads successfully
+- [ ] Reset clears the viewer and returns the loader to its idle state
 
 ## RAVE viewer
 
 - [ ] The MNI152 template appears without using the old RAVE drag-and-drop control
 - [ ] Rotation, zoom, slice panels, and RAVE display controls work
-- [ ] Electrode labels and positions match the loaded CSV
-- [ ] Loading a second CSV replaces the first file's contacts
+- [ ] Electrode labels and positions match the loaded table, and contacts without display data are red rather than gray
+- [ ] Clicking an electrode moves all three MRI slice crosshairs to it and displays the same `wmparc` region under each slice
+- [ ] Loading a second table replaces the first file's contacts
 
 ## Cross-cutting
 
