@@ -5,8 +5,18 @@ name: Chromatic (Storybook)
 # lets a pull request from a fork get snapshots, since GitHub gives a fork's runs no secrets.
 
 on:
+  # Merges to main, which become the baselines.
   push:
+    branches:
+      - main
+  # A pull request is built once it is up for review: when opened ready or marked ready, and on each
+  # push after that. `ready_for_review` is not among the default types.
   pull_request:
+    types:
+      - opened
+      - synchronize
+      - reopened
+      - ready_for_review
 
 permissions:
   contents: read
@@ -16,9 +26,9 @@ jobs:
     # Named for the required check it satisfies; Chromatic's own statuses on the commit report the
     # result of the upload.
     name: Run Chromatic (Storybook)
-    # A branch of this repository is already built on push, so only a fork's pull request is built
-    # as one.
-    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name != github.repository
+    # Drafts are skipped here rather than by the trigger, so that a required check reports as skipped
+    # instead of staying pending.
+    if: github.event_name == 'push' || github.event.pull_request.draft == false
     # Pinned rather than ubuntu-latest: a runner image bump (system fonts, antialiasing,
     # rasterizer) shifts screenshot pixels on its own, with no code change to explain it.
     runs-on: ubuntu-24.04
