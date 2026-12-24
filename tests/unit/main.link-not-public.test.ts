@@ -42,4 +42,11 @@ describe("main.ts boot on a link to a dataset that is not public", () => {
     expect(oauth.startLogin).toHaveBeenCalledTimes(1);
     expect(takeStashedUrlState()).toEqual({ dandiset: "000009", path: "sub-02/sub-02_electrodes.tsv" });
   });
+
+  it("takes the message away once another dataset is opened", () => {
+    el("browse-dandisets").querySelector<HTMLButtonElement>(".browse-item")?.click();
+    expect(window.location.search).toBe("?test&fake_viewer&dandiset=000001");
+    expect(el("load-status").hidden).toBe(true);
+    expect(el("load-status").textContent).toBe("");
+  });
 });

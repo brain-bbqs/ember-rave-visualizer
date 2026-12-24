@@ -37,6 +37,11 @@ function click(listId: string, text: string): void {
   button.click();
 }
 
+function submitUrl(url: string): void {
+  el<HTMLInputElement>("url-input").value = url;
+  el<HTMLFormElement>("url-form").dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+}
+
 function current(listId: string): (string | null)[] {
   return [...el(listId).querySelectorAll("[aria-current=true] .browse-label")].map((label) => label.textContent);
 }
@@ -92,13 +97,25 @@ describe("main.ts boot on a link to a public table", () => {
     expect(current("browse-tables")).toEqual([]);
   });
 
-  it("drops both for a local file, and stays bare on its Reset", async () => {
+  it("keeps both when a local file or a URL is refused, as the table is still in the viewer", async () => {
     click("browse-tables", "other.csv");
     await loaded("other.csv");
+    const refused = async (title: string): Promise<void> => {
+      await vi.waitFor(() => expect(el("load-status").textContent).toContain(title));
+      expect(openInAddress()).toBe("&dandiset=000002&path=other.csv");
+      expect(current("browse-tables")).toEqual(["other.csv"]);
+    };
+    pickFile(new File(["name,value"], "notes.csv", { type: "text/csv" }));
+    await refused("Could not load the electrode table");
+    submitUrl("https://tables.test/notes.txt");
+    await refused("Could not download the electrode table");
+  });
+
+  it("drops both for a local file, and stays bare on its Reset", async () => {
     pickFile(new File([COMPATIBLE_CSV], "mine.csv", { type: "text/csv" }));
+    await loaded("mine.csv");
     expect(openInAddress()).toBe("");
     expect(current("browse-tables")).toEqual([]);
-    await loaded("mine.csv");
     el("clear-electrodes-btn").click();
     expect(openInAddress()).toBe("");
   });
@@ -106,9 +123,8 @@ describe("main.ts boot on a link to a public table", () => {
   it("drops both for a table loaded from a URL", async () => {
     click("browse-tables", "other.csv");
     expect(openInAddress()).toBe("&dandiset=000002&path=other.csv");
-    el<HTMLInputElement>("url-input").value = REMOTE_TABLE;
-    el<HTMLFormElement>("url-form").dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
-    expect(openInAddress()).toBe("");
+    submitUrl(REMOTE_TABLE);
     await loaded("remote.csv");
+    expect(openInAddress()).toBe("");
   });
 });

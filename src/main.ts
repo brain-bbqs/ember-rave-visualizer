@@ -23,7 +23,14 @@ import { oauth } from "./lib/oauth";
 import { downloadTableFile, fetchRemoteTable } from "./lib/remoteTable";
 import { settingsStore, THEME_KEY } from "./lib/settings";
 import { FAKE_ACCOUNT, fakeArchiveBrowse, readTestInjection, synthesizeMockTable } from "./lib/testInjection";
-import { readUrlState, stashUrlState, takeStashedUrlState, writeUrlState, type DandisetLink } from "./lib/urlState";
+import {
+  hasMalformedLink,
+  readUrlState,
+  stashUrlState,
+  takeStashedUrlState,
+  writeUrlState,
+  type DandisetLink,
+} from "./lib/urlState";
 import { createBrowsePane } from "./ui/browsePane";
 import { initDropzone } from "./ui/dropzone";
 import { getElements, getShell } from "./ui/elements";
@@ -113,7 +120,8 @@ function queueViewerAction(action: () => Promise<void>): Promise<void> {
   return pending;
 }
 
-async function loadTable(file: File, source: string, sequence: number): Promise<void> {
+/** `beforeShow` runs once the table is known to be good, just before it replaces what the viewer holds. */
+async function loadTable(file: File, source: string, sequence: number, beforeShow?: () => void): Promise<void> {
   try {
     renderLoadState(els.loadStatus, els.clearElectrodesBtn, {
       kind: "loading",
@@ -130,6 +138,7 @@ async function loadTable(file: File, source: string, sequence: number): Promise<
     });
     await queueViewerAction(async () => {
       if (sequence !== loadSequence) return;
+      beforeShow?.();
       await viewer.loadTable(file);
     });
     if (sequence !== loadSequence) return;
@@ -149,24 +158,25 @@ async function loadTable(file: File, source: string, sequence: number): Promise<
   }
 }
 
-/** What loads next does not come from Browse EMBER, so the address no longer names it. */
+/** What the viewer shows next does not come from Browse EMBER, so the address no longer names it. */
 function leaveArchive(): void {
   browsePane.releaseTable();
   writeAddress(null);
 }
 
 function loadLocalFile(file: File): void {
-  leaveArchive();
+  browsePane.dropLink();
   remoteRequest?.abort();
   remoteRequest = null;
   loadSequence += 1;
-  void loadTable(file, "Local file", loadSequence);
+  void loadTable(file, "Local file", loadSequence, leaveArchive);
 }
 
 /** Downloads a table, then loads it like a local file. Any download already running is abandoned. */
 async function downloadAndLoad(
   loading: { title: string; detail: string },
   download: (signal: AbortSignal) => Promise<{ file: File; source: string }>,
+  beforeShow?: () => void,
 ): Promise<void> {
   remoteRequest?.abort();
   const request = new AbortController();
@@ -178,7 +188,7 @@ async function downloadAndLoad(
   try {
     const { file, source } = await download(request.signal);
     if (sequence !== loadSequence) return;
-    await loadTable(file, source, sequence);
+    await loadTable(file, source, sequence, beforeShow);
   } catch (error) {
     if (sequence !== loadSequence || (error instanceof DOMException && error.name === "AbortError")) return;
     renderLoadState(els.loadStatus, els.clearElectrodesBtn, {
@@ -190,7 +200,7 @@ async function downloadAndLoad(
 }
 
 function loadRemoteUrl(input: string): Promise<void> {
-  leaveArchive();
+  browsePane.dropLink();
   return downloadAndLoad(
     {
       title: "Downloading electrode table",
@@ -200,6 +210,7 @@ function loadRemoteUrl(input: string): Promise<void> {
       const remote = await fetchRemoteTable(input, signal);
       return { file: remote.file, source: `Remote URL · ${new URL(remote.downloadUrl).hostname}` };
     },
+    leaveArchive,
   );
 }
 
@@ -290,6 +301,20 @@ async function resumeSignIn(): Promise<void> {
   }
 }
 
+/** The `loadSequence` a link's error was drawn at: the card still shows it while nothing has loaded since. */
+let linkErrorSequence: number | null = null;
+
+function showLinkError(error: { title: string; detail: string }): void {
+  linkErrorSequence = loadSequence;
+  renderLoadState(els.loadStatus, els.clearElectrodesBtn, { kind: "error", ...error });
+}
+
+function followArchive(open: DandisetLink | null): void {
+  if (linkErrorSequence === loadSequence) renderLoadState(els.loadStatus, els.clearElectrodesBtn, { kind: "idle" });
+  linkErrorSequence = null;
+  writeAddress(open);
+}
+
 const browsePane = createBrowsePane(els, {
   config: archiveConfig,
   signedIn: isSignedIn,
@@ -299,8 +324,8 @@ const browsePane = createBrowsePane(els, {
   fakeListing: () =>
     injection?.remoteListing != null ? fakeArchiveBrowse(injection.remoteListing, isSignedIn()) : null,
   openTable: (table) => void loadArchiveTable(table),
-  onOpen: writeAddress,
-  onLinkError: (error) => renderLoadState(els.loadStatus, els.clearElectrodesBtn, { kind: "error", ...error }),
+  onOpen: followArchive,
+  onLinkError: showLinkError,
 });
 
 bindAccountMenu(account, {
@@ -355,5 +380,12 @@ if (bootLink) {
   writeAddress(bootLink);
   browsePane.openLink(bootLink);
 }
-if (bootLink || injection?.remoteListing != null) sourcePicker.select("ember");
+const malformedLink = hasMalformedLink(window.location.search);
+if (malformedLink) {
+  showLinkError({
+    title: "Could not open the linked dataset",
+    detail: "The link does not name a dataset by its six-digit number.",
+  });
+}
+if (bootLink || malformedLink || injection?.remoteListing != null) sourcePicker.select("ember");
 if (injection?.mockTable) loadLocalFile(synthesizeMockTable());

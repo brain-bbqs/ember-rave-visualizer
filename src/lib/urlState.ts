@@ -1,3 +1,5 @@
+import { DANDISET_ID } from "./archives";
+
 /** What the address bar names in Browse EMBER: a dataset and, optionally, one table in it. */
 export interface DandisetLink {
   dandiset: string;
@@ -14,8 +16,13 @@ const STASH_KEY = "ember-rave-visualizer.url-state.v1";
 export function readUrlState(search: string): DandisetLink | null {
   const params = new URLSearchParams(search);
   const dandiset = params.get(DANDISET_PARAM) ?? "";
-  if (!/^\d{6}$/.test(dandiset)) return null;
+  if (!DANDISET_ID.test(dandiset)) return null;
   return { dandiset, path: params.get(PATH_PARAM) || null };
+}
+
+/** Whether a query string names a dataset that readUrlState refuses, such as a number cut short in copying. */
+export function hasMalformedLink(search: string): boolean {
+  return new URLSearchParams(search).has(DANDISET_PARAM) && readUrlState(search) === null;
 }
 
 function isOwned(part: string): boolean {

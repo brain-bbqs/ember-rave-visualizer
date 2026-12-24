@@ -21,7 +21,7 @@ No injection writes to browser storage or contacts a remote service.
 ## Links into Browse EMBER
 
 The address names the open dataset and table (`?dandiset=` and `&path=`), or only the dataset when it is embargoed.
-Both work beside the injections too, as in `?test&remote_listing=7&dandiset=214000`.
+Both work beside the listing and sign-in injections too, as in `?test&remote_listing=7&dandiset=214000`.
 These links open the three tables of dataset 000694 on production:
 
 - [`sub-demo01`](https://brain-bbqs.github.io/ember-rave-visualizer/?dandiset=000694&path=sub-demo01/ieeg/sub-demo01_space-MNI152NLin6Asym_electrodes.tsv)

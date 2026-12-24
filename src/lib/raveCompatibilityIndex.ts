@@ -1,4 +1,4 @@
-import { publicBlobUrl, type ArchiveDandiset, type ArchiveTable } from "./archives";
+import { DANDISET_ID, publicBlobUrl, type ArchiveDandiset, type ArchiveTable } from "./archives";
 import {
   isTableFileName,
   MAX_TABLE_BYTES,
@@ -14,7 +14,6 @@ export const RAVE_COMPATIBILITY_RESULTS_URL =
 
 const INDEX_FORMAT = "ember-rave-compatible-tables";
 const META_KEY = "$meta";
-const DANDISET_ID = /^\d{6}$/;
 const CONTENT_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{5,}$/;
 
 export interface RaveCompatibilityIndex {

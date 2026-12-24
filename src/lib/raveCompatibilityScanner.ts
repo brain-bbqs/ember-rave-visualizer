@@ -1,4 +1,4 @@
-import { publicBlobUrl, type ArchiveDandiset, type ArchiveTable } from "./archives";
+import { DANDISET_ID, publicBlobUrl, type ArchiveDandiset, type ArchiveTable } from "./archives";
 import {
   hasRaveCompatibleHeader,
   isTableFileName,
@@ -6,11 +6,10 @@ import {
   RAVE_HEADER_VALIDATOR_VERSION,
 } from "./electrodeTable";
 
-export const RAVE_SCAN_CACHE_KEY = "ember-rave-visualizer.rave-compatibility.v1";
+export const RAVE_SCAN_CACHE_KEY = "ember-rave-visualizer.rave-compatibility.v2";
 export const RAVE_SCAN_CONCURRENCY = 4;
 const MAX_CACHED_RESULTS = 5000;
 const MAX_CACHED_DANDISETS = 1000;
-const DANDISET_ID = /^\d{6}$/;
 const CONTENT_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{5,}$/;
 
 type StoredTable = [path: string, size: number | null, contentId: string];

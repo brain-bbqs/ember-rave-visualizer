@@ -2,6 +2,7 @@
 import { throwingStorage } from "@brain-bbqs/test-utils/vitest";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  hasMalformedLink,
   readUrlState,
   stashUrlState,
   takeStashedUrlState,
@@ -36,6 +37,17 @@ describe("readUrlState", () => {
     ["a dataset that is not a number", `?dandiset=../694&path=${PATH}`, null],
   ])("reads %s", (_what, search, expected) => {
     expect(readUrlState(search)).toEqual(expected);
+  });
+});
+
+describe("hasMalformedLink", () => {
+  it.each([
+    ["a short dataset", "?test&dandiset=694", true],
+    ["an empty dataset", "?dandiset=", true],
+    ["a well-formed dataset", "?dandiset=000694", false],
+    ["no dataset", `?test&path=${PATH}`, false],
+  ])("answers for %s", (_what, search, expected) => {
+    expect(hasMalformedLink(search)).toBe(expected);
   });
 });
 

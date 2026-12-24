@@ -16,6 +16,7 @@ import {
   listEmbargoedTables,
   listOwnedEmbargoedDandisets,
   listPublicDandisetIds,
+  type OwnedEmbargoed,
 } from "../lib/embargoed";
 import {
   fetchRaveCompatibilityIndex,
@@ -50,6 +51,8 @@ export interface BrowsePane {
   syncToAuth: () => void;
   /** Opens `link` once the archive is read, unless the visitor opens something else before that. */
   openLink: (link: DandisetLink) => void;
+  /** A table from elsewhere is on its way: a link still waiting must not open over it. */
+  dropLink: () => void;
   /** Another table took the viewer, or it was emptied: unmarks the picked table and drops a waiting link. */
   releaseTable: () => void;
 }
@@ -61,6 +64,8 @@ interface DatasetProgress {
   discovered: boolean;
   candidates: number;
   pending: number;
+  /** Paths of the tables whose header check failed, which says nothing about their content. */
+  unchecked: Set<string>;
   error: string | null;
 }
 
@@ -82,23 +87,18 @@ interface BrowseState {
 interface BrowseSources {
   objects: BucketEntry[] | Error;
   publicIds: Set<string> | Error;
-  owned: ArchiveDandiset[];
+  owned: OwnedEmbargoed | Error;
   index: RaveCompatibilityIndex | null;
   cachedCompatibility: Map<string, boolean>;
 }
 
-function tableIdentity(table: ArchiveTable): string {
-  return table.contentId ? `content:${table.contentId}` : `asset:${table.assetUrl}`;
-}
-
 function blankProgress(): DatasetProgress {
-  return { discovered: false, candidates: 0, pending: 0, error: null };
+  return { discovered: false, candidates: 0, pending: 0, unchecked: new Set(), error: null };
 }
 
 function addCompatible(current: BrowseState, table: ArchiveTable): void {
   const tables = current.tables.get(table.dandisetId) ?? [];
-  const identity = tableIdentity(table);
-  const previous = tables.findIndex((candidate) => tableIdentity(candidate) === identity);
+  const previous = tables.findIndex((candidate) => candidate.path === table.path);
   if (previous >= 0) tables[previous] = table;
   else tables.push(table);
   tables.sort((a, b) => a.path.localeCompare(b.path));
@@ -121,7 +121,7 @@ function publicDatasets({ objects, publicIds, index }: BrowseSources): ArchiveDa
 }
 
 function populateBrowseState(current: BrowseState, sources: BrowseSources): void {
-  current.datasets = mergeDandisets(publicDatasets(sources), sources.owned);
+  current.datasets = mergeDandisets(publicDatasets(sources), ownedDatasets(sources));
   current.cachedCompatibility = sources.cachedCompatibility;
   current.generatedAt = sources.index?.generatedAt ?? null;
   for (const dandiset of current.datasets) current.progress.set(dandiset.id, blankProgress());
@@ -135,6 +135,10 @@ function populateBrowseState(current: BrowseState, sources: BrowseSources): void
       if (degradedDiscovery) addCompatible(current, table);
     }
   }
+}
+
+function ownedDatasets({ owned }: BrowseSources): ArchiveDandiset[] {
+  return owned instanceof Error ? [] : owned.datasets;
 }
 
 function sourceFailure({ objects, publicIds }: BrowseSources): Error | null {
@@ -232,14 +236,14 @@ export function createBrowsePane(els: BrowsePaneElements, host: BrowsePaneHost):
     }
   }
 
-  async function listOwnedEmbargoed(signal: AbortSignal): Promise<ArchiveDandiset[]> {
-    if (!host.hasToken()) return [];
+  async function listOwnedEmbargoed(signal: AbortSignal): Promise<OwnedEmbargoed | Error> {
+    if (!host.hasToken()) return { datasets: [], unchecked: new Map() };
     const cfg = host.config();
     try {
       return await listOwnedEmbargoedDandisets(cfg, await host.username(cfg));
     } catch (error) {
       if (!signal.aborted) console.warn("Could not list your embargoed datasets:", error);
-      return [];
+      return caught(error);
     }
   }
 
@@ -308,14 +312,13 @@ export function createBrowsePane(els: BrowsePaneElements, host: BrowsePaneHost):
     populateBrowseState(current, sources);
     renderDandisets();
     say("Using the compatibility cache and looking for new EMBER tables…");
-    const failure = sourceFailure(sources);
-    restoreSelection(current, previous, failure);
+    restoreSelection(current, previous, sources);
 
-    void finishBackgroundScan(current, thisGeneration, sources.index, sources.owned.length, failure);
+    void finishBackgroundScan(current, thisGeneration, sources);
   }
 
-  /** Opens the linked dataset, or reopens the one that was open before the pane was rebuilt. */
-  function restoreSelection(current: BrowseState, previous: string | null, failure: Error | null): void {
+  /** Opens the linked dataset, or reopens the one open before the rebuild. A faked listing has no `sources`. */
+  function restoreSelection(current: BrowseState, previous: string | null, sources: BrowseSources | null): void {
     const id = pendingLink?.dandiset ?? previous;
     if (!id) return;
     const dandiset = current.datasets.find((candidate) => candidate.id === id);
@@ -324,14 +327,20 @@ export function createBrowsePane(els: BrowsePaneElements, host: BrowsePaneHost):
       void showDandiset(dandiset);
     } else if (previous) {
       pendingLink = null;
-      host.onOpen(null);
+      if (!sources || !sourceFailure(sources)) host.onOpen(null);
     } else {
-      failLink("Could not open the linked dataset", missingDatasetReason(id, failure));
+      failLink("Could not open the linked dataset", missingDatasetReason(id, sources));
     }
   }
 
-  function missingDatasetReason(id: string, failure: Error | null): string {
+  function missingDatasetReason(id: string, sources: BrowseSources | null): string {
+    const failure = sources && sourceFailure(sources);
     if (failure) return `The EMBER archive could not be read: ${friendlyError(failure)}`;
+    const owned = sources?.owned;
+    const ownedFailure = owned instanceof Error ? owned : owned?.unchecked.get(id);
+    if (ownedFailure) {
+      return `Dataset ${id} is not a public EMBER dataset, and your own embargoed ones could not be checked: ${friendlyError(ownedFailure)}`;
+    }
     return host.signedIn()
       ? `Dataset ${id} is not a public EMBER dataset or one of your own embargoed ones.`
       : `Dataset ${id} is not a public EMBER dataset. If it is an embargoed one of your own, sign in with EMBER to open it.`;
@@ -357,12 +366,14 @@ export function createBrowsePane(els: BrowsePaneElements, host: BrowsePaneHost):
     }
     const progress = current.progress.get(dandiset) as DatasetProgress;
     if (!progress.discovered || progress.pending > 0) return;
-    failLink(
-      "Could not open the linked table",
-      progress.error
-        ? `The file list for ${dandiset} could not be read: ${progress.error}`
-        : `No RAVE-compatible table was found at ${path} in dataset ${dandiset}.`,
-    );
+    failLink("Could not open the linked table", missingTableReason(dandiset, path, progress));
+  }
+
+  function missingTableReason(dandiset: string, path: string, progress: DatasetProgress): string {
+    if (progress.error) return `The file list for ${dandiset} could not be read: ${progress.error}`;
+    return progress.unchecked.has(path)
+      ? `${path} in dataset ${dandiset} could not be checked. Reload the page to try again.`
+      : `No RAVE-compatible table was found at ${path} in dataset ${dandiset}.`;
   }
 
   /** The host puts this in the address bar, where the file paths of embargoed data do not belong. */
@@ -373,9 +384,7 @@ export function createBrowsePane(els: BrowsePaneElements, host: BrowsePaneHost):
   async function finishBackgroundScan(
     current: BrowseState,
     thisGeneration: number,
-    index: RaveCompatibilityIndex | null,
-    ownedCount: number,
-    discoveryError: Error | null,
+    sources: BrowseSources,
   ): Promise<void> {
     await runQueue(current.datasets, DISCOVERY_CONCURRENCY, async (dandiset) => discoverDandiset(current, dandiset));
     await Promise.all(current.scans);
@@ -383,7 +392,8 @@ export function createBrowsePane(els: BrowsePaneElements, host: BrowsePaneHost):
     current.complete = true;
     renderDandisets();
     if (current.selected) renderSelectedTables(current);
-    if (discoveryError && !index && ownedCount === 0) {
+    const discoveryError = sourceFailure(sources);
+    if (discoveryError && !sources.index && ownedDatasets(sources).length === 0) {
       say(`Could not read the EMBER archive: ${friendlyError(discoveryError)}`, true);
     } else {
       say(countLine(current));
@@ -427,7 +437,10 @@ export function createBrowsePane(els: BrowsePaneElements, host: BrowsePaneHost):
         return true;
       })
       .catch((error: unknown) => {
-        if (!current.abort.signal.aborted) console.warn(`Could not scan ${table.path} for RAVE compatibility:`, error);
+        if (!current.abort.signal.aborted) {
+          progress.unchecked.add(table.path);
+          console.warn(`Could not scan ${table.path} for RAVE compatibility:`, error);
+        }
         return false;
       })
       .finally(() => {
@@ -669,6 +682,9 @@ export function createBrowsePane(els: BrowsePaneElements, host: BrowsePaneHost):
     },
     openLink: (link) => {
       pendingLink = link;
+    },
+    dropLink: () => {
+      pendingLink = null;
     },
     releaseTable: () => {
       pendingLink = null;

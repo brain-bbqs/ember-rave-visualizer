@@ -822,6 +822,54 @@ describe("a link", () => {
     },
   );
 
+  it.each([
+    [
+      "to a table whose check failed says that, not that the table is missing",
+      "new.tsv",
+      "new.tsv in dataset 000001 could not be checked. Reload the page to try again.",
+    ],
+    [
+      "to a missing table says so even when the check of another one failed",
+      "old.tsv",
+      "No RAVE-compatible table was found at old.tsv in dataset 000001.",
+    ],
+  ])("%s", async (_what, path, detail) => {
+    const blobUrl = indexedBlobUrl("000001", 0);
+    vi.stubGlobal(
+      "fetch",
+      routeFetch([
+        { match: blobUrl, respond: () => textResponse("down", 503) },
+        ...archiveRoutes(unchecked(true)).filter((route) => route.match !== blobUrl),
+      ]),
+    );
+    const { paneHost } = await openLinked({ dandiset: "000001", path });
+    await vi.waitFor(() => expect(paneHost.onLinkError).toHaveBeenCalledTimes(1));
+    expect(paneHost.onLinkError).toHaveBeenCalledWith({ title: "Could not open the linked table", detail });
+  });
+
+  it("to one of two paths holding the same content opens that path, also from the browser's cache", async () => {
+    const sessions = ["ses-01/a.tsv", "ses-02/a.tsv"];
+    const fetchMock = routeFetch(
+      archiveRoutes([
+        {
+          id: "000001",
+          name: "Alpha",
+          tables: sessions.map((path) => [path, 10, { indexed: false, contentId: "same-content" }]),
+        },
+      ]),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    for (const path of sessions) {
+      const { els, paneHost } = await openLinked({ dandiset: "000001", path });
+      await settled(els);
+      expect(paneHost.openTable).toHaveBeenCalledTimes(1);
+      expect(paneHost.openTable).toHaveBeenCalledWith(expect.objectContaining({ path }));
+      expect(rows(els.browseTables)).toEqual(sessions.map((listed) => `${listed}10 B`));
+    }
+    expect(fetchMock.callsTo("assets.jsonld")).toHaveLength(1);
+    expect(fetchMock.callsTo("/blobs/")).toHaveLength(1);
+  });
+
   it("to a dataset whose file list fails says that, not that the table is missing", async () => {
     vi.stubGlobal(
       "fetch",
@@ -856,6 +904,42 @@ describe("a link", () => {
     expect(paneHost.onLinkError).toHaveBeenCalledWith({ title: "Could not open the linked dataset", detail });
     expect(paneHost.onOpen).not.toHaveBeenCalled();
     expect(rows(els.browseTables)).toEqual(["Choose a dataset to see the tables in it."]);
+  });
+
+  const ownedList = `${API}/dandisets/?user=me&embargoed=true&page_size=1000`;
+  const ownedOne = (): Response => jsonResponse({ results: [{ identifier: "000009", embargo_status: "EMBARGOED" }] });
+
+  it.each([
+    [
+      "the visitor's own datasets",
+      "000009",
+      { match: ownedList, respond: () => textResponse("expired", 401) },
+      "Dataset 000009 is not a public EMBER dataset, and your own embargoed ones could not be checked: Authentication failed: please sign out and sign in again.",
+    ],
+    [
+      "its owners",
+      "000009",
+      { match: "/dandisets/000009/users/", respond: () => textResponse("down", 503) },
+      expect.stringMatching(/^Dataset 000009 is not .* could not be checked: .*HTTP 503/),
+    ],
+    [
+      "another dataset's owners",
+      "000008",
+      { match: "/dandisets/000009/users/", respond: () => textResponse("down", 503) },
+      "Dataset 000008 is not a public EMBER dataset or one of your own embargoed ones.",
+    ],
+  ])("to an unlisted dataset, when listing %s fails, says what is known", async (_what, dandiset, failing, detail) => {
+    vi.stubGlobal("fetch", routeFetch([failing, { match: ownedList, respond: ownedOne }, ...archiveRoutes(datasets)]));
+    const { paneHost } = await openLinked(
+      { dandiset, path: null },
+      {
+        config: () => resolveConfig({ dandisetId: "", oauthAccessToken: "tok" }),
+        signedIn: () => true,
+        hasToken: () => true,
+      },
+    );
+    expect(paneHost.onLinkError).toHaveBeenCalledTimes(1);
+    expect(paneHost.onLinkError).toHaveBeenCalledWith({ title: "Could not open the linked dataset", detail });
   });
 
   it("does not call a dataset private when the archive could not be read", async () => {
@@ -905,14 +989,17 @@ describe("a link", () => {
     await vi.waitFor(() => expect(paneHost.openTable).toHaveBeenCalledTimes(1));
   });
 
-  it("gives way to a table loaded from elsewhere before the archive has been read", async () => {
+  it.each([
+    ["on its way", "dropLink"],
+    ["loaded", "releaseTable"],
+  ] as const)("gives way to a table from elsewhere %s before the archive has been read", async (_when, method) => {
     vi.stubGlobal("fetch", routeFetch(archiveRoutes(datasets)));
     const els = elements();
     const paneHost = host();
     const pane = createBrowsePane(els, paneHost);
     pane.openLink({ dandiset: "000001", path: "sub-01/a.tsv" });
     const read = pane.refresh();
-    pane.releaseTable();
+    pane[method]();
     await read;
     await settled(els);
     expect(paneHost.openTable).not.toHaveBeenCalled();
@@ -986,6 +1073,24 @@ describe("what it tells its host is open", () => {
       [{ dandiset: "214001", path: null }],
       [{ dandiset: "214001", path: null }],
     ]);
+  });
+
+  it("does not take a dataset for gone when the archive cannot be read after signing out", async () => {
+    let signedIn = true;
+    vi.stubGlobal("fetch", routeFetch(archiveRoutes(datasets)));
+    const els = elements();
+    const paneHost = host({ signedIn: () => signedIn });
+    const pane = createBrowsePane(els, paneHost);
+    await pane.refresh();
+    await vi.waitFor(() => expect(rows(els.browseDandisets)).toHaveLength(2));
+    rowButton(els.browseDandisets, "Alpha").click();
+    vi.mocked(paneHost.onOpen).mockClear();
+
+    vi.stubGlobal("fetch", routeFetch([{ match: "https://", respond: () => textResponse("down", 503) }]));
+    signedIn = false;
+    pane.syncToAuth();
+    await vi.waitFor(() => expect(els.browseStatus.textContent).toContain("Could not read the EMBER archive"));
+    expect(paneHost.onOpen).not.toHaveBeenCalled();
   });
 
   it("follows a dataset lost to signing out, and is quiet about one that is reopened", async () => {
