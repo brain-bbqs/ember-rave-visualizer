@@ -28,7 +28,7 @@ describe("RAVE.wiki's example CSV files", () => {
     expect(await loadWikiTable(path)).toMatchObject({ rowCount, columnCount });
   });
 
-  // From the same post, but holding animation values and colors rather than positions.
+  // Published beside the dragdrop tables, but holding animation values and colors, not positions.
   it.each([
     "data/viewers/electrodes/electroanimation-dragdrop-template.csv",
     "data/viewers/electrodes/electroanimation-dragdrop_colormap.csv",
