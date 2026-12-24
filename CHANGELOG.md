@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.5
+
+#### 🚀 Enhancement
+
+- The address now names the dataset and table open in Browse EMBER, so a reload, bookmark or shared link opens them again. ([#34](https://github.com/brain-bbqs/ember-rave-visualizer/pull/34))
+
 ## 0.3.4
 
 #### 🏠 Internal
