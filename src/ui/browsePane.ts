@@ -24,6 +24,7 @@ import {
 } from "../lib/raveCompatibilityIndex";
 import { createRaveCompatibilityScanner, type RaveCompatibilityScanner } from "../lib/raveCompatibilityScanner";
 import { downloadTableFile } from "../lib/remoteTable";
+import type { DandisetLink } from "../lib/urlState";
 import type { AppElements } from "./elements";
 
 export type BrowsePaneElements = Pick<
@@ -39,11 +40,18 @@ export interface BrowsePaneHost {
   username: (cfg: ArchiveConfig) => Promise<string>;
   fakeListing: () => { datasets: ArchiveDandiset[]; tables: Map<string, ArchiveTable[]> } | null;
   openTable: (table: ArchiveTable) => void;
+  /** What is open here changed: a dataset or a table was picked, or (null) the open dataset is gone. */
+  onOpen: (open: DandisetLink | null) => void;
+  onLinkError: (error: { title: string; detail: string }) => void;
 }
 
 export interface BrowsePane {
   refresh: () => Promise<void>;
   syncToAuth: () => void;
+  /** Opens `link` once the archive is read, unless the visitor opens something else before that. */
+  openLink: (link: DandisetLink) => void;
+  /** Another table took the viewer, or it was emptied: unmarks the picked table and drops a waiting link. */
+  releaseTable: () => void;
 }
 
 const BROWSE_ROW_LIMIT = 200;
@@ -66,7 +74,7 @@ interface BrowseState {
   cachedCompatibility: Map<string, boolean>;
   generatedAt: string | null;
   selected: string | null;
-  selectedTable: string | null;
+  selectedTable: ArchiveTable | null;
   abort: AbortController;
   complete: boolean;
 }
@@ -137,6 +145,7 @@ export function createBrowsePane(els: BrowsePaneElements, host: BrowsePaneHost):
   let browse: BrowseState | null = null;
   let generation = 0;
   let builtSignedIn = false;
+  let pendingLink: DandisetLink | null = null;
   let filterTimer: ReturnType<typeof setTimeout> | undefined;
   const datasetRows = new Map<string, RowParts>();
   const tableRows = new Map<string, HTMLElement>();
@@ -250,7 +259,7 @@ export function createBrowsePane(els: BrowsePaneElements, host: BrowsePaneHost):
   }
 
   async function refresh(): Promise<void> {
-    const reopen = browse?.selected ?? null;
+    const previous = browse?.selected ?? null;
     const picked = browse?.selectedTable ?? null;
     browse?.abort.abort();
     builtSignedIn = host.signedIn();
@@ -282,8 +291,13 @@ export function createBrowsePane(els: BrowsePaneElements, host: BrowsePaneHost):
       current.datasets = fake.datasets;
       current.tables = fake.tables;
       current.complete = true;
+      for (const { id } of fake.datasets) {
+        current.progress.set(id, { ...blankProgress(), discovered: true });
+        current.discovery.set(id, Promise.resolve());
+      }
       renderDandisets();
       say("");
+      restoreSelection(current, previous, null);
       return;
     }
 
@@ -294,10 +308,66 @@ export function createBrowsePane(els: BrowsePaneElements, host: BrowsePaneHost):
     populateBrowseState(current, sources);
     renderDandisets();
     say("Using the compatibility cache and looking for new EMBER tables…");
-    const previous = reopen ? current.datasets.find((dandiset) => dandiset.id === reopen) : undefined;
-    if (previous) void selectDandiset(previous);
+    const failure = sourceFailure(sources);
+    restoreSelection(current, previous, failure);
 
-    void finishBackgroundScan(current, thisGeneration, sources.index, sources.owned.length, sourceFailure(sources));
+    void finishBackgroundScan(current, thisGeneration, sources.index, sources.owned.length, failure);
+  }
+
+  /** Opens the linked dataset, or reopens the one that was open before the pane was rebuilt. */
+  function restoreSelection(current: BrowseState, previous: string | null, failure: Error | null): void {
+    const id = pendingLink?.dandiset ?? previous;
+    if (!id) return;
+    const dandiset = current.datasets.find((candidate) => candidate.id === id);
+    if (dandiset) {
+      if (pendingLink) announce(id, pendingLink.path, dandiset.embargoed);
+      void showDandiset(dandiset);
+    } else if (previous) {
+      pendingLink = null;
+      host.onOpen(null);
+    } else {
+      failLink("Could not open the linked dataset", missingDatasetReason(id, failure));
+    }
+  }
+
+  function missingDatasetReason(id: string, failure: Error | null): string {
+    if (failure) return `The EMBER archive could not be read: ${friendlyError(failure)}`;
+    return host.signedIn()
+      ? `Dataset ${id} is not a public EMBER dataset or one of your own embargoed ones.`
+      : `Dataset ${id} is not a public EMBER dataset. If it is an embargoed one of your own, sign in with EMBER to open it.`;
+  }
+
+  function failLink(title: string, detail: string): void {
+    pendingLink = null;
+    host.onLinkError({ title, detail });
+  }
+
+  /** Picks the linked table once it is listed, or reports it missing once every file has been checked. */
+  function followLink(current: BrowseState): void {
+    if (!pendingLink || pendingLink.dandiset !== current.selected) return;
+    const { dandiset, path } = pendingLink;
+    if (path === null) {
+      pendingLink = null;
+      return;
+    }
+    const table = compatibleTables(current, dandiset).find((candidate) => candidate.path === path);
+    if (table) {
+      pickTable(table);
+      return;
+    }
+    const progress = current.progress.get(dandiset) as DatasetProgress;
+    if (!progress.discovered || progress.pending > 0) return;
+    failLink(
+      "Could not open the linked table",
+      progress.error
+        ? `The file list for ${dandiset} could not be read: ${progress.error}`
+        : `No RAVE-compatible table was found at ${path} in dataset ${dandiset}.`,
+    );
+  }
+
+  /** The host puts this in the address bar, where the file paths of embargoed data do not belong. */
+  function announce(dandiset: string, path: string | null, embargoed: boolean): void {
+    host.onOpen({ dandiset, path: embargoed ? null : path });
   }
 
   async function finishBackgroundScan(
@@ -330,7 +400,9 @@ export function createBrowsePane(els: BrowsePaneElements, host: BrowsePaneHost):
   function updateAfterScan(current: BrowseState, dandiset: ArchiveDandiset): void {
     if (current !== browse) return;
     renderDandisets();
-    if (current.selected === dandiset.id) renderSelectedTables(current);
+    if (current.selected !== dandiset.id) return;
+    renderSelectedTables(current);
+    followLink(current);
   }
 
   function queueScan(current: BrowseState, dandiset: ArchiveDandiset, table: ArchiveTable): Promise<boolean> {
@@ -495,7 +567,7 @@ export function createBrowsePane(els: BrowsePaneElements, host: BrowsePaneHost):
           dandiset.id,
           nameOf(dandiset),
           datasetMeta(current, dandiset),
-          () => void selectDandiset(dandiset),
+          () => pickDandiset(dandiset),
           dandiset.embargoed ? "embargoed" : undefined,
         );
         datasetRows.set(dandiset.id, parts);
@@ -516,7 +588,13 @@ export function createBrowsePane(els: BrowsePaneElements, host: BrowsePaneHost):
     }
   }
 
-  async function selectDandiset(dandiset: ArchiveDandiset): Promise<void> {
+  function pickDandiset(dandiset: ArchiveDandiset): void {
+    if (pendingLink?.dandiset !== dandiset.id) pendingLink = null;
+    void showDandiset(dandiset);
+    announce(dandiset.id, pendingLink?.path ?? pickedPath(), dandiset.embargoed);
+  }
+
+  async function showDandiset(dandiset: ArchiveDandiset): Promise<void> {
     const current = browse as BrowseState;
     current.selected = dandiset.id;
     current.scanner.prioritizeDandiset(dandiset.id);
@@ -525,15 +603,22 @@ export function createBrowsePane(els: BrowsePaneElements, host: BrowsePaneHost):
     els.browseDandisetLink.href = dandisetWebUrl(dandiset);
     els.browseDandisetLink.hidden = false;
     renderSelectedTables(current);
-    if (!current.progress.has(dandiset.id)) return;
+    followLink(current);
     await discoverDandiset(current, dandiset);
     current.scanner.prioritizeDandiset(dandiset.id);
     if (current === browse && current.selected === dandiset.id) renderSelectedTables(current);
   }
 
+  /** The picked table's path, while the dataset holding it is the one on show. */
+  function pickedPath(): string | null {
+    const table = browse?.selectedTable;
+    return table && table.dandisetId === browse?.selected ? table.path : null;
+  }
+
   function markSelectedTable(): void {
-    for (const [assetUrl, button] of tableRows) {
-      if (assetUrl === browse?.selectedTable) button.setAttribute("aria-current", "true");
+    const picked = pickedPath();
+    for (const [path, button] of tableRows) {
+      if (path === picked) button.setAttribute("aria-current", "true");
       else button.removeAttribute("aria-current");
     }
   }
@@ -558,15 +643,17 @@ export function createBrowsePane(els: BrowsePaneElements, host: BrowsePaneHost):
     els.browseTables.replaceChildren();
     for (const table of tables) {
       const { li, button } = row("", table.path, bytes(table.size), () => pickTable(table));
-      tableRows.set(table.assetUrl, button);
+      tableRows.set(table.path, button);
       els.browseTables.append(li);
     }
     markSelectedTable();
   }
 
   function pickTable(table: ArchiveTable): void {
-    if (browse) browse.selectedTable = table.assetUrl;
+    pendingLink = null;
+    if (browse) browse.selectedTable = table;
     markSelectedTable();
+    announce(table.dandisetId, table.path, table.embargoed);
     host.openTable(table);
   }
 
@@ -579,6 +666,14 @@ export function createBrowsePane(els: BrowsePaneElements, host: BrowsePaneHost):
     refresh,
     syncToAuth: () => {
       if (browse && builtSignedIn !== host.signedIn()) void refresh();
+    },
+    openLink: (link) => {
+      pendingLink = link;
+    },
+    releaseTable: () => {
+      pendingLink = null;
+      if (browse) browse.selectedTable = null;
+      markSelectedTable();
     },
   };
 }

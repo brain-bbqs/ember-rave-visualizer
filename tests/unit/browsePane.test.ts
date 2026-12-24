@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MAX_TABLE_BYTES } from "../../src/lib/electrodeTable";
 import { RAVE_COMPATIBILITY_INDEX_URL, RAVE_COMPATIBILITY_RESULTS_URL } from "../../src/lib/raveCompatibilityIndex";
 import { fakeArchiveBrowse } from "../../src/lib/testInjection";
+import type { DandisetLink } from "../../src/lib/urlState";
 import { createBrowsePane, type BrowsePaneElements, type BrowsePaneHost } from "../../src/ui/browsePane";
 import { API, archiveRoutes, compatibilityIndex, indexedBlobUrl, type FakeDataset } from "./helpers/fakeArchive";
 
@@ -30,6 +31,8 @@ function host(overrides: Partial<BrowsePaneHost> = {}): BrowsePaneHost {
     username: vi.fn(() => Promise.resolve("ada")),
     fakeListing: () => null,
     openTable: vi.fn(),
+    onOpen: vi.fn(),
+    onLinkError: vi.fn(),
     ...overrides,
   };
 }
@@ -696,5 +699,315 @@ describe("a faked listing", () => {
     await createBrowsePane(els, host({ fakeListing: () => fakeArchiveBrowse(4, true) })).refresh();
     expect(rows(els.browseDandisets)).toEqual(["214000Test dataset 13 tables", "214001embargoedTest dataset 21 table"]);
     expect(fetchMock.calls).toEqual([]);
+  });
+});
+
+describe("a link", () => {
+  const datasets: FakeDataset[] = [
+    {
+      id: "000001",
+      name: "Alpha",
+      tables: [
+        ["sub-01/a.tsv", 10],
+        ["sub-02/b.tsv", 10],
+        ["notes.csv", 10, { compatible: false }],
+      ],
+    },
+    { id: "000002", name: "Beta", tables: [["other.tsv", 10]] },
+  ];
+
+  /** Opens `link` in a fresh pane, as the page does at boot. */
+  async function openLinked(link: DandisetLink, overrides: Partial<BrowsePaneHost> = {}) {
+    const els = elements();
+    const paneHost = host(overrides);
+    const pane = createBrowsePane(els, paneHost);
+    pane.openLink(link);
+    await pane.refresh();
+    return { els, pane, paneHost };
+  }
+
+  /** The archive serving `datasets`, with one table's download held back until `release` is called. */
+  function heldArchive(served: FakeDataset[], id: string, index: number, body: string) {
+    let release = (): void => undefined;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    const url = indexedBlobUrl(id, index);
+    const fetchMock = routeFetch([
+      {
+        match: url,
+        respond: async () => {
+          await held;
+          return new Response(body);
+        },
+      },
+      ...archiveRoutes(served).filter((route) => route.match !== url),
+    ]);
+    vi.stubGlobal("fetch", fetchMock);
+    return { release, waiting: () => vi.waitFor(() => expect(fetchMock.callsTo(url)).toHaveLength(1)) };
+  }
+
+  const unchecked = (compatible: boolean): FakeDataset[] => [
+    { id: "000001", name: "Alpha", tables: [["new.tsv", 10, { indexed: false, compatible }]] },
+    datasets[1],
+  ];
+
+  function settled(els: BrowsePaneElements): Promise<void> {
+    return vi.waitFor(() => expect(els.browseStatus.textContent).toContain("with RAVE-compatible tables"));
+  }
+
+  it("to a dataset selects it and loads nothing", async () => {
+    vi.stubGlobal("fetch", routeFetch(archiveRoutes(datasets)));
+    const { els, paneHost } = await openLinked({ dandiset: "000001", path: null });
+    await settled(els);
+    expect(rowButton(els.browseDandisets, "Alpha").getAttribute("aria-current")).toBe("true");
+    expect(els.browseTableHeading.textContent).toBe("Tables in 000001");
+    expect(rows(els.browseTables)).toEqual(["sub-01/a.tsv10 B", "sub-02/b.tsv10 B"]);
+    expect(paneHost.openTable).not.toHaveBeenCalled();
+    expect(paneHost.onLinkError).not.toHaveBeenCalled();
+    expect(paneHost.onOpen).toHaveBeenLastCalledWith({ dandiset: "000001", path: null });
+  });
+
+  it("to a table selects its dataset, marks it and loads it once", async () => {
+    vi.stubGlobal("fetch", routeFetch(archiveRoutes(datasets)));
+    const { els, paneHost } = await openLinked({ dandiset: "000001", path: "sub-02/b.tsv" });
+    await settled(els);
+    expect(rowButton(els.browseTables, "sub-02/b.tsv").getAttribute("aria-current")).toBe("true");
+    expect(rowButton(els.browseTables, "sub-01/a.tsv").getAttribute("aria-current")).toBeNull();
+    expect(paneHost.openTable).toHaveBeenCalledTimes(1);
+    expect(paneHost.openTable).toHaveBeenCalledWith(
+      expect.objectContaining({ dandisetId: "000001", path: "sub-02/b.tsv" }),
+    );
+    expect(paneHost.onOpen).toHaveBeenLastCalledWith({ dandiset: "000001", path: "sub-02/b.tsv" });
+  });
+
+  it("to a table still being checked waits for the check", async () => {
+    const archive = heldArchive(unchecked(true), "000001", 0, "Electrode\tMNI152_x\tMNI152_y\tMNI152_z\tLabel");
+    const { els, paneHost } = await openLinked({ dandiset: "000001", path: "new.tsv" });
+    await archive.waiting();
+    expect(rows(els.browseTables)).toEqual(["Checking files for RAVE-compatible headers…"]);
+    expect(paneHost.openTable).not.toHaveBeenCalled();
+    expect(paneHost.onLinkError).not.toHaveBeenCalled();
+
+    archive.release();
+    await vi.waitFor(() => expect(paneHost.openTable).toHaveBeenCalledTimes(1));
+    expect(rowButton(els.browseTables, "new.tsv").getAttribute("aria-current")).toBe("true");
+  });
+
+  it("to a table that turns out not to be compatible says so, leaving the dataset open", async () => {
+    const archive = heldArchive(unchecked(false), "000001", 0, "name,value");
+    const { els, paneHost } = await openLinked({ dandiset: "000001", path: "new.tsv" });
+    await archive.waiting();
+    archive.release();
+    await vi.waitFor(() => expect(paneHost.onLinkError).toHaveBeenCalledTimes(1));
+    expect(paneHost.onLinkError).toHaveBeenCalledWith({
+      title: "Could not open the linked table",
+      detail: "No RAVE-compatible table was found at new.tsv in dataset 000001.",
+    });
+    expect(els.browseTableHeading.textContent).toBe("Tables in 000001");
+  });
+
+  it.each(["sub-99/missing.tsv", "notes.csv"])(
+    "to %s, which is not offered, says so and lists the rest",
+    async (path) => {
+      vi.stubGlobal("fetch", routeFetch(archiveRoutes(datasets)));
+      const { els, paneHost } = await openLinked({ dandiset: "000001", path });
+      await settled(els);
+      expect(paneHost.onLinkError).toHaveBeenCalledTimes(1);
+      expect(paneHost.onLinkError).toHaveBeenCalledWith({
+        title: "Could not open the linked table",
+        detail: `No RAVE-compatible table was found at ${path} in dataset 000001.`,
+      });
+      expect(paneHost.openTable).not.toHaveBeenCalled();
+      expect(rowButton(els.browseDandisets, "Alpha").getAttribute("aria-current")).toBe("true");
+      expect(rows(els.browseTables)).toEqual(["sub-01/a.tsv10 B", "sub-02/b.tsv10 B"]);
+    },
+  );
+
+  it("to a dataset whose file list fails says that, not that the table is missing", async () => {
+    vi.stubGlobal(
+      "fetch",
+      routeFetch([
+        { match: "/dandisets/000001/draft/assets.jsonld", respond: () => textResponse("down", 500) },
+        ...archiveRoutes(datasets).filter((route) => !String(route.match).endsWith("000001/draft/assets.jsonld")),
+      ]),
+    );
+    const { paneHost } = await openLinked({ dandiset: "000001", path: "sub-01/a.tsv" });
+    await vi.waitFor(() => expect(paneHost.onLinkError).toHaveBeenCalledTimes(1));
+    expect(paneHost.onLinkError).toHaveBeenCalledWith({
+      title: "Could not open the linked table",
+      detail: expect.stringMatching(/^The file list for 000001 could not be read: .*HTTP 500/),
+    });
+  });
+
+  it.each([
+    [
+      "signed out, offering sign-in",
+      false,
+      "Dataset 000003 is not a public EMBER dataset. If it is an embargoed one of your own, sign in with EMBER to open it.",
+    ],
+    ["signed in", true, "Dataset 000003 is not a public EMBER dataset or one of your own embargoed ones."],
+  ])("to a dataset that is not listed says so %s", async (_when, signedIn, detail) => {
+    vi.stubGlobal(
+      "fetch",
+      routeFetch(archiveRoutes([...datasets, { id: "000003", tables: [["x.tsv", 1]] }], ["000003"])),
+    );
+    const { els, paneHost } = await openLinked({ dandiset: "000003", path: "x.tsv" }, { signedIn: () => signedIn });
+    await settled(els);
+    expect(paneHost.onLinkError).toHaveBeenCalledTimes(1);
+    expect(paneHost.onLinkError).toHaveBeenCalledWith({ title: "Could not open the linked dataset", detail });
+    expect(paneHost.onOpen).not.toHaveBeenCalled();
+    expect(rows(els.browseTables)).toEqual(["Choose a dataset to see the tables in it."]);
+  });
+
+  it("does not call a dataset private when the archive could not be read", async () => {
+    vi.stubGlobal("fetch", routeFetch([{ match: "https://", respond: () => textResponse("down", 503) }]));
+    const { paneHost } = await openLinked({ dandiset: "000001", path: null });
+    expect(paneHost.onLinkError).toHaveBeenCalledWith({
+      title: "Could not open the linked dataset",
+      detail: expect.stringMatching(/^The EMBER archive could not be read: /),
+    });
+  });
+
+  it("gives way to a dataset picked while its table is being checked", async () => {
+    const archive = heldArchive(unchecked(true), "000001", 0, "Electrode\tMNI152_x\tMNI152_y\tMNI152_z\tLabel");
+    const { els, paneHost } = await openLinked({ dandiset: "000001", path: "new.tsv" });
+    await archive.waiting();
+    await vi.waitFor(() => expect(rows(els.browseDandisets)).toEqual(["000002Beta1 table"]));
+    rowButton(els.browseDandisets, "Beta").click();
+    expect(paneHost.onOpen).toHaveBeenLastCalledWith({ dandiset: "000002", path: null });
+
+    archive.release();
+    await vi.waitFor(() => expect(rows(els.browseDandisets)).toContain("000001Alpha1 table"));
+    await settled(els);
+    rowButton(els.browseDandisets, "Alpha").click();
+    expect(rows(els.browseTables)).toEqual(["new.tsv10 B"]);
+    expect(paneHost.openTable).not.toHaveBeenCalled();
+    expect(paneHost.onLinkError).not.toHaveBeenCalled();
+  });
+
+  it("stands when its own dataset is clicked while its table is being checked", async () => {
+    const partly: FakeDataset[] = [
+      {
+        id: "000001",
+        name: "Alpha",
+        tables: [
+          ["known.tsv", 10],
+          ["new.tsv", 10, { indexed: false }],
+        ],
+      },
+    ];
+    const archive = heldArchive(partly, "000001", 1, "Electrode\tMNI152_x\tMNI152_y\tMNI152_z\tLabel");
+    const { els, paneHost } = await openLinked({ dandiset: "000001", path: "new.tsv" });
+    await archive.waiting();
+    await vi.waitFor(() => expect(rows(els.browseDandisets)).toEqual(["000001Alpha1 table"]));
+    rowButton(els.browseDandisets, "Alpha").click();
+    expect(paneHost.onOpen).toHaveBeenLastCalledWith({ dandiset: "000001", path: "new.tsv" });
+    archive.release();
+    await vi.waitFor(() => expect(paneHost.openTable).toHaveBeenCalledTimes(1));
+  });
+
+  it("gives way to a table loaded from elsewhere before the archive has been read", async () => {
+    vi.stubGlobal("fetch", routeFetch(archiveRoutes(datasets)));
+    const els = elements();
+    const paneHost = host();
+    const pane = createBrowsePane(els, paneHost);
+    pane.openLink({ dandiset: "000001", path: "sub-01/a.tsv" });
+    const read = pane.refresh();
+    pane.releaseTable();
+    await read;
+    await settled(els);
+    expect(paneHost.openTable).not.toHaveBeenCalled();
+    expect(paneHost.onOpen).not.toHaveBeenCalled();
+    expect(rows(els.browseTables)).toEqual(["Choose a dataset to see the tables in it."]);
+  });
+
+  it("opens in a faked listing", async () => {
+    const fetchMock = routeFetch([]);
+    vi.stubGlobal("fetch", fetchMock);
+    const { els, paneHost } = await openLinked(
+      { dandiset: "214001", path: "sub-05/ieeg/sub-05_electrodes.tsv" },
+      { fakeListing: () => fakeArchiveBrowse(7, false) },
+    );
+    expect(rowButton(els.browseDandisets, "214001").getAttribute("aria-current")).toBe("true");
+    expect(rowButton(els.browseTables, "sub-05").getAttribute("aria-current")).toBe("true");
+    expect(paneHost.openTable).toHaveBeenCalledTimes(1);
+    expect(fetchMock.calls).toEqual([]);
+  });
+
+  it("reports a table or a dataset missing from a faked listing", async () => {
+    const fakeListing = () => fakeArchiveBrowse(0, false);
+    const table = await openLinked({ dandiset: "214000", path: "sub-01/none.tsv" }, { fakeListing });
+    expect(table.paneHost.onLinkError).toHaveBeenCalledWith(
+      expect.objectContaining({ title: "Could not open the linked table" }),
+    );
+    expect(rows(table.els.browseTables)).toEqual(["This dataset holds no .tsv or .csv tables."]);
+    const dataset = await openLinked({ dandiset: "999999", path: null }, { fakeListing });
+    expect(dataset.paneHost.onLinkError).toHaveBeenCalledWith(
+      expect.objectContaining({ title: "Could not open the linked dataset" }),
+    );
+  });
+});
+
+describe("what it tells its host is open", () => {
+  const datasets: FakeDataset[] = [
+    { id: "000001", name: "Alpha", tables: [["a.tsv", 10]] },
+    { id: "000002", name: "Beta", tables: [["b.tsv", 10]] },
+  ];
+
+  it("follows the dataset on show and the table marked in it", async () => {
+    vi.stubGlobal("fetch", routeFetch(archiveRoutes(datasets)));
+    const els = elements();
+    const paneHost = host();
+    const pane = createBrowsePane(els, paneHost);
+    await pane.refresh();
+    await vi.waitFor(() => expect(rows(els.browseDandisets)).toHaveLength(2));
+    const click = (list: HTMLUListElement, text: string): unknown => {
+      rowButton(list, text).click();
+      return vi.mocked(paneHost.onOpen).mock.lastCall?.[0];
+    };
+    expect(click(els.browseDandisets, "Alpha")).toEqual({ dandiset: "000001", path: null });
+    expect(click(els.browseTables, "a.tsv")).toEqual({ dandiset: "000001", path: "a.tsv" });
+    expect(click(els.browseDandisets, "Alpha")).toEqual({ dandiset: "000001", path: "a.tsv" });
+    expect(click(els.browseDandisets, "Beta")).toEqual({ dandiset: "000002", path: null });
+    expect(click(els.browseDandisets, "Alpha")).toEqual({ dandiset: "000001", path: "a.tsv" });
+
+    pane.releaseTable();
+    expect(rowButton(els.browseTables, "a.tsv").getAttribute("aria-current")).toBeNull();
+    expect(click(els.browseDandisets, "Alpha")).toEqual({ dandiset: "000001", path: null });
+  });
+
+  it("leaves out the file paths of an embargoed dataset", async () => {
+    const els = elements();
+    const paneHost = host({ fakeListing: () => fakeArchiveBrowse(4, true) });
+    await createBrowsePane(els, paneHost).refresh();
+    rowButton(els.browseDandisets, "embargoed").click();
+    rowButton(els.browseTables, "sub-04").click();
+    expect(paneHost.openTable).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(paneHost.onOpen).mock.calls).toEqual([
+      [{ dandiset: "214001", path: null }],
+      [{ dandiset: "214001", path: null }],
+    ]);
+  });
+
+  it("follows a dataset lost to signing out, and is quiet about one that is reopened", async () => {
+    let signedIn = true;
+    const els = elements();
+    const paneHost = host({
+      signedIn: () => signedIn,
+      fakeListing: () => fakeArchiveBrowse(signedIn ? 4 : 3, signedIn),
+    });
+    const pane = createBrowsePane(els, paneHost);
+    await pane.refresh();
+    rowButton(els.browseDandisets, "embargoed").click();
+    signedIn = false;
+    pane.syncToAuth();
+    await vi.waitFor(() => expect(paneHost.onOpen).toHaveBeenLastCalledWith(null));
+
+    rowButton(els.browseDandisets, "214000").click();
+    vi.mocked(paneHost.onOpen).mockClear();
+    signedIn = true;
+    pane.syncToAuth();
+    await vi.waitFor(() => expect(els.browseTableHeading.textContent).toBe("Tables in 214000"));
+    expect(paneHost.onOpen).not.toHaveBeenCalled();
+    expect(paneHost.onLinkError).not.toHaveBeenCalled();
   });
 });

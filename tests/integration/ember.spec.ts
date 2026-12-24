@@ -48,6 +48,21 @@ test.describe("EMBER sign-in and browsing", () => {
     await expect(page.locator("#load-status")).toContainText("Could not download the electrode table");
   });
 
+  test("the address of an open table opens it again", async ({ page }) => {
+    await page.goto("/?test&fake_viewer&remote_listing=7");
+    await page.locator("#browse-dandisets .browse-item").nth(1).click();
+    await expect(page).toHaveURL(/\/\?test&fake_viewer&remote_listing=7&dandiset=214001$/);
+    await page.locator("#browse-tables .browse-item").nth(1).click();
+    await expect(page).toHaveURL(/&dandiset=214001&path=sub-05\/ieeg\/sub-05_electrodes\.tsv$/);
+
+    await page.reload();
+    await expect(page.locator("#browse-table-heading")).toHaveText("Tables in 214001");
+    await expect(page.locator("#browse-dandisets [aria-current=true]")).toContainText("214001");
+    await expect(page.locator("#browse-tables [aria-current=true]")).toContainText("sub-05_electrodes.tsv");
+    // The fake table's address leads nowhere, so loading it ends as a click on it would.
+    await expect(page.locator("#load-status")).toContainText("Could not download the electrode table");
+  });
+
   test("Browse EMBER hides a dataset without compatible tables", async ({ page }) => {
     await page.goto("/?test&fake_viewer&remote_listing=0");
     await expect(page.locator("#browse-dandisets .browse-item")).toHaveCount(0);

@@ -23,6 +23,7 @@ import { oauth } from "./lib/oauth";
 import { downloadTableFile, fetchRemoteTable } from "./lib/remoteTable";
 import { settingsStore, THEME_KEY } from "./lib/settings";
 import { FAKE_ACCOUNT, fakeArchiveBrowse, readTestInjection, synthesizeMockTable } from "./lib/testInjection";
+import { readUrlState, stashUrlState, takeStashedUrlState, writeUrlState, type DandisetLink } from "./lib/urlState";
 import { createBrowsePane } from "./ui/browsePane";
 import { initDropzone } from "./ui/dropzone";
 import { getElements, getShell } from "./ui/elements";
@@ -41,6 +42,7 @@ initThemeToggle(shell.themeToggle, { storageKey: THEME_KEY });
 initViewerFullscreen(els.viewerCard, els.viewerFullscreenBtn);
 
 const injection = readTestInjection(window.location.search);
+const bootLink = readBootLink();
 
 const fakeViewer: ViewerPort = {
   whenReady: () => Promise.resolve(),
@@ -78,6 +80,20 @@ function syncViewerTheme(): void {
 
 void viewer.whenReady().then(syncViewerTheme);
 shell.themeToggle.addEventListener("click", syncViewerTheme);
+
+/** The link in the address, or on the archive's redirect back, the one held when sign-in started. */
+function readBootLink(): DandisetLink | null {
+  const { search } = window.location;
+  const held = takeStashedUrlState();
+  // Only that redirect carries `state`: it returns to the bare page address, whatever was open.
+  return readUrlState(search) ?? (new URLSearchParams(search).has("state") ? held : null);
+}
+
+function writeAddress(link: DandisetLink | null): void {
+  const { pathname, search, hash } = window.location;
+  const next = writeUrlState(search, link);
+  if (next !== search) window.history.replaceState(window.history.state, "", `${pathname}${next}${hash}`);
+}
 
 let loadSequence = 0;
 let remoteRequest: AbortController | null = null;
@@ -133,7 +149,14 @@ async function loadTable(file: File, source: string, sequence: number): Promise<
   }
 }
 
+/** What loads next does not come from Browse EMBER, so the address no longer names it. */
+function leaveArchive(): void {
+  browsePane.releaseTable();
+  writeAddress(null);
+}
+
 function loadLocalFile(file: File): void {
+  leaveArchive();
   remoteRequest?.abort();
   remoteRequest = null;
   loadSequence += 1;
@@ -167,6 +190,7 @@ async function downloadAndLoad(
 }
 
 function loadRemoteUrl(input: string): Promise<void> {
+  leaveArchive();
   return downloadAndLoad(
     {
       title: "Downloading electrode table",
@@ -275,10 +299,15 @@ const browsePane = createBrowsePane(els, {
   fakeListing: () =>
     injection?.remoteListing != null ? fakeArchiveBrowse(injection.remoteListing, isSignedIn()) : null,
   openTable: (table) => void loadArchiveTable(table),
+  onOpen: writeAddress,
+  onLinkError: (error) => renderLoadState(els.loadStatus, els.clearElectrodesBtn, { kind: "error", ...error }),
 });
 
 bindAccountMenu(account, {
-  onSignIn: () => void oauth.startLogin(),
+  onSignIn: () => {
+    stashUrlState(window.location.search);
+    void oauth.startLogin();
+  },
   onSignOut: () => {
     const tokens = oauthTokens;
     oauthTokens = null;
@@ -313,11 +342,18 @@ els.clearElectrodesBtn.addEventListener("click", () => {
   loadSequence += 1;
   remoteRequest?.abort();
   remoteRequest = null;
+  browsePane.releaseTable();
+  const open = readUrlState(window.location.search);
+  if (open) writeAddress({ ...open, path: null });
   void queueViewerAction(() => viewer.clearElectrodes()).catch((error: unknown) => {
     console.warn("Could not clear the RAVE viewer:", error);
   });
   renderLoadState(els.loadStatus, els.clearElectrodesBtn, { kind: "idle" });
 });
 
-if (injection?.remoteListing != null) sourcePicker.select("ember");
+if (bootLink) {
+  writeAddress(bootLink);
+  browsePane.openLink(bootLink);
+}
+if (bootLink || injection?.remoteListing != null) sourcePicker.select("ember");
 if (injection?.mockTable) loadLocalFile(synthesizeMockTable());
