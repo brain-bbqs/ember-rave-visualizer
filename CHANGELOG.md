@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.5
+
+#### 🏠 Internal
+
+- Storybook snapshots are now retaken only for the stories a change can affect. ([#36](https://github.com/brain-bbqs/ember-rave-visualizer/pull/36))
+
 ## 0.3.4
 
 #### 🏠 Internal
