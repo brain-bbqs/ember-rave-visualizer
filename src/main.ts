@@ -23,6 +23,14 @@ import { oauth } from "./lib/oauth";
 import { downloadTableFile, fetchRemoteTable } from "./lib/remoteTable";
 import { settingsStore, THEME_KEY } from "./lib/settings";
 import { FAKE_ACCOUNT, fakeArchiveBrowse, readTestInjection, synthesizeMockTable } from "./lib/testInjection";
+import {
+  hasMalformedLink,
+  readUrlState,
+  stashUrlState,
+  takeStashedUrlState,
+  writeUrlState,
+  type DandisetLink,
+} from "./lib/urlState";
 import { createBrowsePane } from "./ui/browsePane";
 import { initDropzone } from "./ui/dropzone";
 import { getElements, getShell } from "./ui/elements";
@@ -41,6 +49,7 @@ initThemeToggle(shell.themeToggle, { storageKey: THEME_KEY });
 initViewerFullscreen(els.viewerCard, els.viewerFullscreenBtn);
 
 const injection = readTestInjection(window.location.search);
+const bootLink = readBootLink();
 
 const fakeViewer: ViewerPort = {
   whenReady: () => Promise.resolve(),
@@ -79,6 +88,20 @@ function syncViewerTheme(): void {
 void viewer.whenReady().then(syncViewerTheme);
 shell.themeToggle.addEventListener("click", syncViewerTheme);
 
+/** The link in the address, or on the archive's redirect back, the one held when sign-in started. */
+function readBootLink(): DandisetLink | null {
+  const { search } = window.location;
+  const held = takeStashedUrlState();
+  // Only that redirect carries `state`: it returns to the bare page address, whatever was open.
+  return readUrlState(search) ?? (new URLSearchParams(search).has("state") ? held : null);
+}
+
+function writeAddress(link: DandisetLink | null): void {
+  const { pathname, search, hash } = window.location;
+  const next = writeUrlState(search, link);
+  if (next !== search) window.history.replaceState(window.history.state, "", `${pathname}${next}${hash}`);
+}
+
 let loadSequence = 0;
 let remoteRequest: AbortController | null = null;
 let viewerActions = Promise.resolve();
@@ -97,7 +120,8 @@ function queueViewerAction(action: () => Promise<void>): Promise<void> {
   return pending;
 }
 
-async function loadTable(file: File, source: string, sequence: number): Promise<void> {
+/** `beforeShow` runs once the table is known to be good, just before it replaces what the viewer holds. */
+async function loadTable(file: File, source: string, sequence: number, beforeShow?: () => void): Promise<void> {
   try {
     renderLoadState(els.loadStatus, els.clearElectrodesBtn, {
       kind: "loading",
@@ -114,6 +138,7 @@ async function loadTable(file: File, source: string, sequence: number): Promise<
     });
     await queueViewerAction(async () => {
       if (sequence !== loadSequence) return;
+      beforeShow?.();
       await viewer.loadTable(file);
     });
     if (sequence !== loadSequence) return;
@@ -133,17 +158,25 @@ async function loadTable(file: File, source: string, sequence: number): Promise<
   }
 }
 
+/** What the viewer shows next does not come from Browse EMBER, so the address no longer names it. */
+function leaveArchive(): void {
+  browsePane.releaseTable();
+  writeAddress(null);
+}
+
 function loadLocalFile(file: File): void {
+  browsePane.dropLink();
   remoteRequest?.abort();
   remoteRequest = null;
   loadSequence += 1;
-  void loadTable(file, "Local file", loadSequence);
+  void loadTable(file, "Local file", loadSequence, leaveArchive);
 }
 
 /** Downloads a table, then loads it like a local file. Any download already running is abandoned. */
 async function downloadAndLoad(
   loading: { title: string; detail: string },
   download: (signal: AbortSignal) => Promise<{ file: File; source: string }>,
+  beforeShow?: () => void,
 ): Promise<void> {
   remoteRequest?.abort();
   const request = new AbortController();
@@ -155,7 +188,7 @@ async function downloadAndLoad(
   try {
     const { file, source } = await download(request.signal);
     if (sequence !== loadSequence) return;
-    await loadTable(file, source, sequence);
+    await loadTable(file, source, sequence, beforeShow);
   } catch (error) {
     if (sequence !== loadSequence || (error instanceof DOMException && error.name === "AbortError")) return;
     renderLoadState(els.loadStatus, els.clearElectrodesBtn, {
@@ -167,6 +200,7 @@ async function downloadAndLoad(
 }
 
 function loadRemoteUrl(input: string): Promise<void> {
+  browsePane.dropLink();
   return downloadAndLoad(
     {
       title: "Downloading electrode table",
@@ -176,6 +210,7 @@ function loadRemoteUrl(input: string): Promise<void> {
       const remote = await fetchRemoteTable(input, signal);
       return { file: remote.file, source: `Remote URL · ${new URL(remote.downloadUrl).hostname}` };
     },
+    leaveArchive,
   );
 }
 
@@ -266,6 +301,20 @@ async function resumeSignIn(): Promise<void> {
   }
 }
 
+/** The `loadSequence` a link's error was drawn at: the card still shows it while nothing has loaded since. */
+let linkErrorSequence: number | null = null;
+
+function showLinkError(error: { title: string; detail: string }): void {
+  linkErrorSequence = loadSequence;
+  renderLoadState(els.loadStatus, els.clearElectrodesBtn, { kind: "error", ...error });
+}
+
+function followArchive(open: DandisetLink | null): void {
+  if (linkErrorSequence === loadSequence) renderLoadState(els.loadStatus, els.clearElectrodesBtn, { kind: "idle" });
+  linkErrorSequence = null;
+  writeAddress(open);
+}
+
 const browsePane = createBrowsePane(els, {
   config: archiveConfig,
   signedIn: isSignedIn,
@@ -275,10 +324,15 @@ const browsePane = createBrowsePane(els, {
   fakeListing: () =>
     injection?.remoteListing != null ? fakeArchiveBrowse(injection.remoteListing, isSignedIn()) : null,
   openTable: (table) => void loadArchiveTable(table),
+  onOpen: followArchive,
+  onLinkError: showLinkError,
 });
 
 bindAccountMenu(account, {
-  onSignIn: () => void oauth.startLogin(),
+  onSignIn: () => {
+    stashUrlState(window.location.search);
+    void oauth.startLogin();
+  },
   onSignOut: () => {
     const tokens = oauthTokens;
     oauthTokens = null;
@@ -313,11 +367,25 @@ els.clearElectrodesBtn.addEventListener("click", () => {
   loadSequence += 1;
   remoteRequest?.abort();
   remoteRequest = null;
+  browsePane.releaseTable();
+  const open = readUrlState(window.location.search);
+  if (open) writeAddress({ ...open, path: null });
   void queueViewerAction(() => viewer.clearElectrodes()).catch((error: unknown) => {
     console.warn("Could not clear the RAVE viewer:", error);
   });
   renderLoadState(els.loadStatus, els.clearElectrodesBtn, { kind: "idle" });
 });
 
-if (injection?.remoteListing != null) sourcePicker.select("ember");
+if (bootLink) {
+  writeAddress(bootLink);
+  browsePane.openLink(bootLink);
+}
+const malformedLink = hasMalformedLink(window.location.search);
+if (malformedLink) {
+  showLinkError({
+    title: "Could not open the linked dataset",
+    detail: "The link does not name a dataset by its six-digit number.",
+  });
+}
+if (bootLink || malformedLink || injection?.remoteListing != null) sourcePicker.select("ember");
 if (injection?.mockTable) loadLocalFile(synthesizeMockTable());

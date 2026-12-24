@@ -39,12 +39,19 @@ async function isListedOwner(cfg: ArchiveConfig, identifier: string, username: s
   return (owners ?? []).some((owner) => owner.username === username);
 }
 
+export interface OwnedEmbargoed {
+  datasets: ArchiveDandiset[];
+  /** The error for each dataset whose owner list could not be read, so nobody is told it is not theirs. */
+  unchecked: Map<string, unknown>;
+}
+
 /**
  * The embargoed datasets `username` owns. Fails closed throughout: with no username, and for any
  * dataset whose owner list cannot be read, nothing is offered.
  */
-export async function listOwnedEmbargoedDandisets(cfg: ArchiveConfig, username: string): Promise<ArchiveDandiset[]> {
-  if (!username) return [];
+export async function listOwnedEmbargoedDandisets(cfg: ArchiveConfig, username: string): Promise<OwnedEmbargoed> {
+  const unchecked = new Map<string, unknown>();
+  if (!username) return { datasets: [], unchecked };
   const resp = await apiFetch<DandisetListResponse>(cfg, "/dandisets/?user=me&embargoed=true&page_size=1000");
   const candidates = (resp?.results ?? [])
     .filter((d) => d.embargo_status === "EMBARGOED")
@@ -61,11 +68,12 @@ export async function listOwnedEmbargoedDandisets(cfg: ArchiveConfig, username: 
     candidates.map((d) =>
       isListedOwner(cfg, d.id, username).catch((error: unknown) => {
         console.warn(`Could not read the owners of dandiset ${d.id}:`, error);
+        unchecked.set(d.id, error);
         return false;
       }),
     ),
   );
-  return candidates.filter((_, i) => owned[i]).sort((a, b) => a.id.localeCompare(b.id));
+  return { datasets: candidates.filter((_, i) => owned[i]).sort((a, b) => a.id.localeCompare(b.id)), unchecked };
 }
 
 interface AssetListItem {

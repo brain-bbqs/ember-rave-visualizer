@@ -18,6 +18,16 @@ The fake listing's tables live under `test-injection.invalid`, so picking one en
 `signed_in` fills the header with a fake account (`test-user`, "Live Smoketest") and holds no token, so it never calls the archive; `signed_out` wins when both are given.
 No injection writes to browser storage or contacts a remote service.
 
+## Links into Browse EMBER
+
+The address names the open dataset and table (`?dandiset=` and `&path=`), or only the dataset when it is embargoed.
+Both work beside the listing and sign-in injections too, as in `?test&remote_listing=7&dandiset=214000`.
+These links open the three tables of dataset 000694 on production:
+
+- [`sub-demo01`](https://brain-bbqs.github.io/ember-rave-visualizer/?dandiset=000694&path=sub-demo01/ieeg/sub-demo01_space-MNI152NLin6Asym_electrodes.tsv)
+- [`sub-demo02`](https://brain-bbqs.github.io/ember-rave-visualizer/?dandiset=000694&path=sub-demo02/ieeg/sub-demo02_space-MNI152NLin6Asym_electrodes.tsv)
+- [`sub-demo03`](https://brain-bbqs.github.io/ember-rave-visualizer/?dandiset=000694&path=sub-demo03/ieeg/sub-demo03_space-MNI152NLin6Asym_electrodes.tsv)
+
 ## Local development
 
 ```bash
@@ -33,6 +43,8 @@ The app sends the archive back to wherever it is served from (`origin + pathname
 - `https://brain-bbqs.github.io/ember-rave-visualizer/` for production;
 - `https://brain-bbqs.github.io/ember-rave-visualizer/pr-preview/pr-N/` for a pull request's preview, as needed;
 - `http://localhost:5173/` for `npm run dev`.
+
+None of these addresses carries a query string, so the open dataset and table wait in `sessionStorage` until the archive sends the visitor back.
 
 Public archive discovery reuses the shared positive and negative compatibility results, then scans only newly discovered files.
 After a complete scan, the browser stores each public Dandiset's compatible tables against its manifest ETag and skips unchanged manifests on later visits.

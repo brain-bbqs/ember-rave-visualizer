@@ -14,6 +14,8 @@ export const EMBER_ARCHIVE: PublicArchive = {
   web: EMBER_INSTANCE.web,
 };
 
+export const DANDISET_ID = /^\d{6}$/;
+
 const MANIFEST_PREFIX = "dandisets/";
 const ASSETS_MANIFEST = "assets.jsonld";
 const DANDISET_MANIFEST = "dandiset.jsonld";

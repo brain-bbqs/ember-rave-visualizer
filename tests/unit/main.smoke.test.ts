@@ -37,6 +37,7 @@ describe("main.ts boot", () => {
     expect(el("oauth-signed-in").hidden).toBe(true);
     el("oauth-signin-btn").click();
     expect(oauth.startLogin).toHaveBeenCalledTimes(1);
+    expect(sessionStorage.length).toBe(0);
   });
 
   it("opens Browse EMBER, saying so when the archive cannot be reached", async () => {

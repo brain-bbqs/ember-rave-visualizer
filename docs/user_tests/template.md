@@ -27,7 +27,8 @@ Run this checklist on the deployed site and record any failures under **Extra no
 
 - [ ] The app is usable in light and dark themes, and the viewer background follows the selected theme
 - [ ] Phone, tablet, and desktop widths do not produce page-level horizontal overflow
-- [ ] Reloading does not leave stale electrode data or other local state
+- [ ] Reloading after a local file or a URL leaves no stale electrode data or other local state
+- [ ] Reloading with a public EMBER table open, or opening its address in a new tab, loads that table again
 - [ ] The browser console has no unexpected errors
 - [ ] Footer links work, and What's New opens with version 0.1.0
 

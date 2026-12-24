@@ -87,17 +87,19 @@ describe("main.ts boot, signed in", () => {
     rowButton("browse-tables", "sub-01_electrodes.csv").click();
     await vi.waitFor(() => expect(el("load-status").textContent).toContain("sub-01_electrodes.csv loaded"));
     expect(el("load-status").textContent).toContain("2 electrodes · 5 columns · EMBER · 000001");
+    expect(window.location.search).toBe("?test&fake_viewer&dandiset=000001&path=sub-01_electrodes.csv");
     const [download] = archive.callsTo("/blobs/000/001/");
     expect(new Headers(download.init?.headers).get("Authorization")).toBeNull();
   });
 
-  it("loads an embargoed table through the archive, with the token", async () => {
+  it("loads an embargoed table through the archive, with the token and without naming it in the address", async () => {
     rowButton("browse-dandisets", "Ada's Lab").click();
     await vi.waitFor(() => expect(el("browse-tables").textContent).toContain("sub-02_electrodes.tsv"));
     rowButton("browse-tables", "sub-02_electrodes.tsv").click();
     expect(el("load-status").textContent).toContain("Downloading sub-02_electrodes.tsv from EMBER");
     await vi.waitFor(() => expect(el("load-status").textContent).toContain("sub-02_electrodes.tsv loaded"));
     expect(el("load-status").textContent).toContain("EMBER · 000009");
+    expect(window.location.search).toBe("?test&fake_viewer&dandiset=000009");
     const [download] = archive.callsTo("/assets/a1/download/");
     expect(new Headers(download.init?.headers).get("Authorization")).toBe("Bearer fresh-token");
   });
@@ -115,5 +117,6 @@ describe("main.ts boot, signed in", () => {
         "000001Public Lab1 table",
       ]),
     );
+    expect(window.location.search).toBe("?test&fake_viewer");
   });
 });

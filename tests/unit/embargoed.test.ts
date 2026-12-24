@@ -45,6 +45,7 @@ describe("listPublicDandisetIds", () => {
 
 describe("listOwnedEmbargoedDandisets", () => {
   const owned = `${API}/dandisets/?user=me&embargoed=true&page_size=1000`;
+  const nothing = { datasets: [], unchecked: new Map() };
 
   it("keeps only the embargoed ones the visitor is listed against, ordered by identifier", async () => {
     vi.spyOn(console, "warn").mockImplementation(() => {});
@@ -68,23 +69,26 @@ describe("listOwnedEmbargoedDandisets", () => {
       { match: "/000006/users/", respond: () => textResponse("nope", 500) },
     ]);
     vi.stubGlobal("fetch", fetchMock);
-    expect(await listOwnedEmbargoedDandisets(cfg, "ada")).toEqual([
-      { id: "000004", version: "draft", manifestBytes: 0, manifestEtag: null, embargoed: true, name: "Four" },
-      { id: "000009", version: "draft", manifestBytes: 0, manifestEtag: null, embargoed: true, name: "Nine" },
-    ]);
+    expect(await listOwnedEmbargoedDandisets(cfg, "ada")).toEqual({
+      datasets: [
+        { id: "000004", version: "draft", manifestBytes: 0, manifestEtag: null, embargoed: true, name: "Four" },
+        { id: "000009", version: "draft", manifestBytes: 0, manifestEtag: null, embargoed: true, name: "Nine" },
+      ],
+      unchecked: new Map([["000006", expect.objectContaining({ status: 500 })]]),
+    });
     for (const call of fetchMock.calls) expect(authOf(call.init)).toBe("Bearer tok");
   });
 
   it("offers nothing when there is no account to check against", async () => {
     const fetchMock = routeFetch([]);
     vi.stubGlobal("fetch", fetchMock);
-    expect(await listOwnedEmbargoedDandisets(cfg, "")).toEqual([]);
+    expect(await listOwnedEmbargoedDandisets(cfg, "")).toEqual(nothing);
     expect(fetchMock.calls).toEqual([]);
   });
 
   it("has nothing to offer when the archive answers with no body", async () => {
     vi.stubGlobal("fetch", routeFetch([{ match: owned, respond: () => new Response(null, { status: 204 }) }]));
-    expect(await listOwnedEmbargoedDandisets(cfg, "ada")).toEqual([]);
+    expect(await listOwnedEmbargoedDandisets(cfg, "ada")).toEqual(nothing);
   });
 
   it("reads an owner list that comes back empty as not yours", async () => {
@@ -98,7 +102,7 @@ describe("listOwnedEmbargoedDandisets", () => {
         { match: "/users/", respond: () => new Response(null, { status: 204 }) },
       ]),
     );
-    expect(await listOwnedEmbargoedDandisets(cfg, "ada")).toEqual([]);
+    expect(await listOwnedEmbargoedDandisets(cfg, "ada")).toEqual(nothing);
   });
 });
 
