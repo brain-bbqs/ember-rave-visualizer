@@ -117,4 +117,4 @@ pre-commit run --all-files
 ```
 
 Then `npm run dev` and look at it.
-Chromatic runs on every push; read its result against the `visual-snapshots` skill before accepting or rejecting a diff.
+Chromatic runs once the pull request is ready for review, not while it is a draft, and on every push after that; read its result against the `visual-snapshots` skill before accepting or rejecting a diff.
