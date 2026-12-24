@@ -426,6 +426,30 @@ describe("a signed-in visitor", () => {
     );
   });
 
+  it("reads the file lists of owned datasets right after the indexed ones", async () => {
+    const fetchMock = routeFetch([
+      {
+        match: owned,
+        respond: () =>
+          jsonResponse({
+            results: [{ identifier: "000009", embargo_status: "EMBARGOED", draft_version: { name: "Mine" } }],
+          }),
+      },
+      { match: "/dandisets/000009/users/", respond: () => jsonResponse([{ username: "ada" }]) },
+      { match: "/dandisets/000009/versions/draft/assets/", respond: () => jsonResponse({ results: [] }) },
+      ...archiveRoutes([
+        { id: "000001", name: "New", tables: [["electrodes.tsv", 100, { indexed: false }]] },
+        { id: "000002", name: "Indexed", tables: [["electrodes.tsv", 100]] },
+      ]),
+    ]);
+    vi.stubGlobal("fetch", fetchMock);
+    const els = elements();
+    await createBrowsePane(els, signedInHost()).refresh();
+    await vi.waitFor(() => expect(els.browseStatus.textContent).toContain("2 public EMBER datasets"));
+    const read = fetchMock.callsTo("/draft/assets").map((call) => /\/dandisets\/(\d+)\//.exec(call.url)?.[1]);
+    expect(read).toEqual(["000002", "000009", "000001"]);
+  });
+
   it("keeps the public index when owned datasets cannot be listed", async () => {
     vi.stubGlobal(
       "fetch",

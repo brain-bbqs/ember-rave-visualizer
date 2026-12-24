@@ -78,7 +78,7 @@ export async function listManifestObjects(signal?: AbortSignal): Promise<BucketE
 export interface ArchiveDandiset {
   id: string;
   version: string;
-  /** Listed size of the assets manifest, which decides how early it is read; zero for a dataset not in the bucket listing. */
+  /** Listed size of the assets manifest; zero when the entry does not come from the bucket listing. */
   manifestBytes: number;
   /** Version marker for the public assets manifest; null when the archive does not expose one. */
   manifestEtag: string | null;
