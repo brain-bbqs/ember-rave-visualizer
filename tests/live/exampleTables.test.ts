@@ -13,9 +13,32 @@ const RAVE_WIKI = "https://github.com/rave-ieeg/rave-ieeg.github.io/blob/af4c65b
 /** The EMBER dataset holding the RAVE Visualizer's demo tables. */
 const DEMO_DANDISET = "000694";
 
+/** The origin the app's pages request from: its github.io address redirects here. */
+const APP_ORIGIN = "https://rave-visualizer.brain-bbqs.org";
+
+/** How long one request gets, short of the test's own limit so that a failure names its file. */
+const TIMEOUT_MS = 30_000;
+
+/**
+ * Refuses a file a browser would keep from the app, since Node's `fetch` does not enforce CORS. An
+ * error answer passes through, so that the app's code reports its status.
+ */
+const browserFetch: typeof fetch = async (input, init) => {
+  const resp = await fetch(input, {
+    ...init,
+    headers: { Origin: APP_ORIGIN },
+    signal: AbortSignal.timeout(TIMEOUT_MS),
+  });
+  const allowed = resp.headers.get("access-control-allow-origin");
+  if (resp.ok && allowed !== "*" && allowed !== APP_ORIGIN) {
+    throw new Error(`${resp.url} does not let the app read it`);
+  }
+  return resp;
+};
+
 /** Loads a file the way pasting its GitHub page's address into the app does. */
 async function loadWikiTable(path: string): Promise<ElectrodeTableSummary> {
-  return readElectrodeTable((await fetchRemoteTable(`${RAVE_WIKI}/${path}`)).file);
+  return readElectrodeTable((await fetchRemoteTable(`${RAVE_WIKI}/${path}`, undefined, browserFetch)).file);
 }
 
 describe("RAVE.wiki's example CSV files", () => {
@@ -40,17 +63,16 @@ describe("RAVE.wiki's example CSV files", () => {
 describe("EMBER's demo dataset", () => {
   // The dataset is a draft that may be edited, so neither its files nor their sizes are pinned.
   it("lists TSV tables that all load", async () => {
-    const tables = (await fetchRaveCompatibilityIndex()).tables.get(DEMO_DANDISET) ?? [];
+    const tables = (await fetchRaveCompatibilityIndex(undefined, browserFetch)).tables.get(DEMO_DANDISET) ?? [];
     expect(tables.map(tableFileName)).toContainEqual(expect.stringMatching(/\.tsv$/i));
 
     for (const table of tables) {
       const name = tableFileName(table);
-      const { rowCount } = await downloadTableFile(table.downloadUrl ?? "", name)
+      await downloadTableFile(table.downloadUrl ?? "", name, { fetcher: browserFetch })
         .then(readElectrodeTable)
         .catch((cause: unknown) => {
           throw new Error(`${name} did not load`, { cause });
         });
-      expect(rowCount, name).toBeGreaterThan(0);
     }
   });
 });

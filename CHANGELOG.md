@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.5
+
+#### 🏠 Internal
+
+- The daily check now also confirms that the app still loads the example electrode tables RAVE and EMBER publish. ([#32](https://github.com/brain-bbqs/ember-rave-visualizer/pull/32))
+
 ## 0.3.4
 
 #### 🏠 Internal
