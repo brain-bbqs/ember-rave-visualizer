@@ -133,6 +133,12 @@ function sourceFailure({ objects, publicIds }: BrowseSources): Error | null {
   return objects instanceof Error ? objects : publicIds instanceof Error ? publicIds : null;
 }
 
+/** Indexed datasets first, then the smallest manifests, so that compatible tables appear before the large downloads. */
+function discoveryOrder(datasets: readonly ArchiveDandiset[], index: RaveCompatibilityIndex | null): ArchiveDandiset[] {
+  const indexed = (dandiset: ArchiveDandiset): number => (index?.tables.has(dandiset.id) ? 1 : 0);
+  return [...datasets].sort((a, b) => indexed(b) - indexed(a) || a.manifestBytes - b.manifestBytes);
+}
+
 export function createBrowsePane(els: BrowsePaneElements, host: BrowsePaneHost): BrowsePane {
   let browse: BrowseState | null = null;
   let generation = 0;
@@ -307,7 +313,9 @@ export function createBrowsePane(els: BrowsePaneElements, host: BrowsePaneHost):
     ownedCount: number,
     discoveryError: Error | null,
   ): Promise<void> {
-    await runQueue(current.datasets, DISCOVERY_CONCURRENCY, async (dandiset) => discoverDandiset(current, dandiset));
+    await runQueue(discoveryOrder(current.datasets, index), DISCOVERY_CONCURRENCY, async (dandiset) =>
+      discoverDandiset(current, dandiset),
+    );
     await Promise.all(current.scans);
     if (thisGeneration !== generation) return;
     current.complete = true;

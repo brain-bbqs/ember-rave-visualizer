@@ -335,6 +335,42 @@ describe("the public compatibility index and local fallback", () => {
   });
 });
 
+describe("the order file lists are read in", () => {
+  // More datasets than the pane reads at once, so the last ones wait for a free slot.
+  const sizes = [5000, 40, 3000, 10, 700, 20, 90, 2000, 60];
+  const datasets: FakeDataset[] = [
+    ...sizes.map((manifestBytes, index): FakeDataset => ({
+      id: `00000${index + 1}`,
+      name: "New",
+      manifestBytes,
+      tables: [["electrodes.tsv", 100, { indexed: false }]],
+    })),
+    { id: "000010", name: "Indexed", manifestBytes: 800, tables: [["electrodes.tsv", 100]] },
+  ];
+  const [indexRoute, ...archive] = archiveRoutes(datasets);
+  const smallToLarge = ["000004", "000006", "000002", "000009", "000007", "000005", "000008", "000003", "000001"];
+
+  it.each([
+    ["starts with indexed datasets, then goes from small to large", indexRoute, ["000010", ...smallToLarge]],
+    [
+      "goes from small to large when the index cannot be downloaded",
+      { match: RAVE_COMPATIBILITY_INDEX_URL, respond: () => textResponse("down", 500) },
+      [...smallToLarge.slice(0, 6), "000010", ...smallToLarge.slice(6)],
+    ],
+  ])("%s, while the list stays sorted by identifier", async (_name, index, expected) => {
+    const fetchMock = routeFetch([index, ...archive]);
+    vi.stubGlobal("fetch", fetchMock);
+    const els = elements();
+    await createBrowsePane(els, host()).refresh();
+    await vi.waitFor(() => expect(els.browseStatus.textContent).toContain("10 public EMBER datasets"));
+    expect(fetchMock.callsTo("assets.jsonld").map((call) => call.url.split("/").at(-3))).toEqual(expected);
+    expect(rows(els.browseDandisets)).toEqual([
+      ...sizes.map((_size, position) => `00000${position + 1}New1 table`),
+      "000010Indexed1 table",
+    ]);
+  });
+});
+
 describe("a signed-in visitor", () => {
   const owned = `${API}/dandisets/?user=me&embargoed=true&page_size=1000`;
   const signedInHost = (overrides: Partial<BrowsePaneHost> = {}) =>
@@ -388,6 +424,30 @@ describe("a signed-in visitor", () => {
     expect(paneHost.openTable).toHaveBeenCalledWith(
       expect.objectContaining({ embargoed: true, assetUrl: `${API}/assets/a1/download/` }),
     );
+  });
+
+  it("reads the file lists of owned datasets right after the indexed ones", async () => {
+    const fetchMock = routeFetch([
+      {
+        match: owned,
+        respond: () =>
+          jsonResponse({
+            results: [{ identifier: "000009", embargo_status: "EMBARGOED", draft_version: { name: "Mine" } }],
+          }),
+      },
+      { match: "/dandisets/000009/users/", respond: () => jsonResponse([{ username: "ada" }]) },
+      { match: "/dandisets/000009/versions/draft/assets/", respond: () => jsonResponse({ results: [] }) },
+      ...archiveRoutes([
+        { id: "000001", name: "New", tables: [["electrodes.tsv", 100, { indexed: false }]] },
+        { id: "000002", name: "Indexed", tables: [["electrodes.tsv", 100]] },
+      ]),
+    ]);
+    vi.stubGlobal("fetch", fetchMock);
+    const els = elements();
+    await createBrowsePane(els, signedInHost()).refresh();
+    await vi.waitFor(() => expect(els.browseStatus.textContent).toContain("2 public EMBER datasets"));
+    const read = fetchMock.callsTo("/draft/assets").map((call) => /\/dandisets\/(\d+)\//.exec(call.url)?.[1]);
+    expect(read).toEqual(["000002", "000009", "000001"]);
   });
 
   it("keeps the public index when owned datasets cannot be listed", async () => {
