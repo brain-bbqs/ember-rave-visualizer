@@ -1,12 +1,15 @@
 name: Chromatic publish
 
-# Uploads what `chromatic-storybook.yml` and `chromatic-playwright.yml` built to Chromatic.
+# Uploads what `chromatic-playwright.yml` built to Chromatic, and what `chromatic-storybook.yml` built
+# for a fork's pull request or a branch Dependabot pushed; this repository's other Storybook builds
+# upload from that workflow's own `publish` job, which TurboSnap needs.
 # `workflow_run` runs this file as it is on the default branch, with the repository's secrets, also
 # for a fork's pull request, whose own runs get none. It holds the project tokens while handling a
 # commit that may come from a fork, so nothing from that commit executes here: the CLI is installed
 # from the default branch, the commit is fetched but never checked out (the CLI needs only its git
 # history, which is how Chromatic picks the baselines to compare against), and the Storybook is the
-# artifact.
+# artifact. With none of the commit's files on disk TurboSnap cannot trace a change, so what is
+# uploaded here is snapshotted in full.
 
 on:
   workflow_run:
@@ -24,7 +27,13 @@ jobs:
   publish:
     name: Publish to Chromatic
     # A fork running these workflows on its own pushes has no project tokens to publish with.
-    if: github.event.repository.fork == false && github.event.workflow_run.conclusion == 'success'
+    # This repository's own Storybook builds were uploaded by the run that built them.
+    if: >-
+      github.event.repository.fork == false
+      && github.event.workflow_run.conclusion == 'success'
+      && (github.event.workflow_run.name != 'Chromatic (Storybook)'
+          || github.event.workflow_run.head_repository.full_name != github.repository
+          || github.event.workflow_run.actor.login == 'dependabot[bot]')
     runs-on: ubuntu-24.04
     permissions:
       actions: read
@@ -94,6 +103,9 @@ jobs:
           # its changes were reviewed on their pull request, and without this every merge leaves a
           # build waiting for review. A fork's branch may carry the same name, hence the last guard.
           AUTO_ACCEPT: ${{ github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == github.event.repository.default_branch && github.event.workflow_run.head_repository.full_name == github.repository }}
+          # Whenever the artifact holds a stats file, the CLI otherwise hashes the files it names,
+          # which for a fork's artifact are paths the fork chose.
+          CHROMATIC_TURBOSNAP_DISABLE_HASHES: "true"
         run: |
           # An explicit, empty config file, written outside the commit, so that no
           # `chromatic.config.json` is looked for in the working directory.
@@ -103,6 +115,8 @@ jobs:
             --config-file "$RUNNER_TEMP/chromatic.config.json"
             # Changes are reviewed in Chromatic, from its status check, not by failing this run.
             --exit-zero-on-changes
+            # From version 19 on, the CLI runs TurboSnap unless told not to.
+            --no-only-changed
           )
           if [[ "$AUTO_ACCEPT" == true ]]; then
             args+=(--auto-accept-changes)

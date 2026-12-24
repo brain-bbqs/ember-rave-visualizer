@@ -1,10 +1,16 @@
 # Changelog
 
-## 0.3.5
+## 0.3.6
 
 #### 🏠 Internal
 
 - The daily check now also confirms that the app still loads the example electrode tables RAVE and EMBER publish. ([#32](https://github.com/brain-bbqs/ember-rave-visualizer/pull/32))
+
+## 0.3.5
+
+#### 🏠 Internal
+
+- Storybook snapshots are now retaken only for the stories a change can affect. ([#36](https://github.com/brain-bbqs/ember-rave-visualizer/pull/36))
 
 ## 0.3.4
 
