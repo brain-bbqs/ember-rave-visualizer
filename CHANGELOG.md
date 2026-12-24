@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.5
+
+#### 🚀 Enhancement
+
+- On a first visit, Browse EMBER now shows datasets already known to hold RAVE-compatible tables sooner, before it reads the largest file lists. ([#33](https://github.com/brain-bbqs/ember-rave-visualizer/pull/33))
+
 ## 0.3.4
 
 #### 🏠 Internal
