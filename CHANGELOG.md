@@ -1,10 +1,16 @@
 # Changelog
 
-## 0.3.5
+## 0.3.6
 
 #### 🚀 Enhancement
 
 - On a first visit, Browse EMBER now shows datasets already known to hold RAVE-compatible tables sooner. ([#33](https://github.com/brain-bbqs/ember-rave-visualizer/pull/33))
+
+## 0.3.5
+
+#### 🏠 Internal
+
+- Storybook snapshots are now retaken only for the stories a change can affect. ([#36](https://github.com/brain-bbqs/ember-rave-visualizer/pull/36))
 
 ## 0.3.4
 
