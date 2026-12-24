@@ -68,6 +68,10 @@ node scripts/reapply-rave-settings.ts
 It reads the `href` and `src` attributes of `index.html` and every address outside code in the tracked Markdown files, leaving out the vendored viewer, and requests each one.
 A link fails when its site does not answer or answers with an error such as 404; a 401, 403 or 429 passes, because it means the site turned a script away, not that the page is gone.
 This repository's own pull request and issue pages, which the changelog links to, are not requested.
+
+The same command checks that the app's own code still downloads and accepts real electrode tables: RAVE's public example tables as CSV, from a fixed commit of RAVE.wiki's sources, and the EMBER demo dataset (000694) as TSV.
+The tables are read where they are published, and none is copied into this repository.
+
 `.github/workflows/daily_live_checks.yml` runs the checks once a day and emails when one fails.
 
 ## Deployment

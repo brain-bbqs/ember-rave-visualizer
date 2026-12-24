@@ -1,9 +1,10 @@
 name: Daily live checks
 
 # Checks once a day that every external link the page and the repository's documents show still
-# leads somewhere (tests/live), and emails when one does not. Ordinary pull requests do not run it,
-# so an outage on a linked site never turns an unrelated PR red; a PR that changes the checks
-# themselves does, so they are proven first.
+# leads somewhere, and that the app still loads the example tables RAVE and EMBER publish
+# (tests/live), and emails when a check fails. Ordinary pull requests do not run it, so an outage on
+# one of those sites never turns an unrelated PR red; a PR that changes the checks, or the modules that
+# load the tables, does run it, so that change is proven first.
 on:
   schedule:
     - cron: "17 12 * * *"
@@ -13,6 +14,10 @@ on:
       - .github/workflows/daily_live_checks.yml
       - configs/vitest.live.config.ts
       - scripts/externalLinks.ts
+      - src/lib/archives.ts
+      - src/lib/electrodeTable.ts
+      - src/lib/raveCompatibilityIndex.ts
+      - src/lib/remoteTable.ts
       - tests/live/**
 
 permissions:
@@ -53,4 +58,4 @@ jobs:
           subject: "CI Failure: EMBER RAVE Visualizer Daily Live Checks"
           to: cody.c.baker.phd@gmail.com
           from: EMBER RAVE Visualizer <ember-rave-visualizer@users.noreply.github.com>
-          body: "The daily check of the app's external links failed, please check the run at ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          body: "The daily check of the app's external links and example tables failed, please check the run at ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
